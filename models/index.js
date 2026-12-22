@@ -9,6 +9,7 @@ import AlmuerzoRegistro from './AlmuerzoRegistro.js';
 import SalidaEntradaRegistro from './SalidaEntradaRegistro.js';
 import TicketTransporteRegistro from './TicketTransporteRegistro.js';
 import Proveedor from './Proveedor.js';
+import Insumo from './Insumo.js';
 import InventarioAlmacenProducto from './InventarioAlmacenProducto.js';
 import InventarioAlmacenLote from './InventarioAlmacenLote.js';
 import IngresoAlmacen from './IngresoAlmacen.js';
@@ -183,14 +184,14 @@ DetalleSalidaAlmacen.belongsTo(InventarioAlmacenLote, {
   as: 'lote'
 });
 
-InventarioAlmacenProducto.belongsTo(InventarioAlmacenProducto, {
-  foreignKey: 'producto_base_id',
-  as: 'base'
+Insumo.hasMany(InventarioAlmacenProducto, {
+  foreignKey: 'insumo_id',
+  as: 'presentaciones'
 });
 
-InventarioAlmacenProducto.hasMany(InventarioAlmacenProducto, {
-  foreignKey: 'producto_base_id',
-  as: 'presentaciones'
+InventarioAlmacenProducto.belongsTo(Insumo, {
+  foreignKey: 'insumo_id',
+  as: 'insumo'
 });
 
 Receta.hasMany(RecetaInsumo, {
@@ -203,9 +204,9 @@ RecetaInsumo.belongsTo(Receta, {
   as: 'receta'
 });
 
-RecetaInsumo.belongsTo(InventarioAlmacenProducto, {
+RecetaInsumo.belongsTo(Insumo, {
   foreignKey: 'insumo_id',
-  as: 'producto'
+  as: 'insumo'
 });
 
 export {
@@ -220,6 +221,7 @@ export {
   SalidaEntradaRegistro,
   TicketTransporteRegistro,
   Proveedor,
+  Insumo,
   InventarioAlmacenProducto,
   InventarioAlmacenLote,
   IngresoAlmacen,

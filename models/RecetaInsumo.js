@@ -1,7 +1,7 @@
 import { DataTypes } from 'sequelize';
 import { sequelize } from '../config/database.js';
 
-// Llave primaria compuesta (receta_id, insumo_id). `insumo_id` apunta a un producto base.
+// Llave primaria compuesta (receta_id, insumo_id). `insumo_id` apunta a `insumo`.
 const RecetaInsumo = sequelize.define(
   'RecetaInsumo',
   {

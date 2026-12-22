@@ -34,20 +34,12 @@ const InventarioAlmacenProducto = sequelize.define(
       type: DataTypes.DECIMAL(12, 4),
       allowNull: false
     },
-    producto_base_id: {
+    insumo_id: {
       type: DataTypes.UUID,
-      allowNull: true
+      allowNull: false
     },
     marca: {
       type: DataTypes.STRING(100),
-      allowNull: true
-    },
-    medida_casera_nombre: {
-      type: DataTypes.STRING(30),
-      allowNull: true
-    },
-    medida_casera_cantidad: {
-      type: DataTypes.DECIMAL(10, 4),
       allowNull: true
     }
   },

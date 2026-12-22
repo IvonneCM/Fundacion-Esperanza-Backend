@@ -185,8 +185,17 @@ const stockDisponibleHoy = () => {
   )`);
 };
 
-// Alerta de stock bajo: productos cuyo stock disponible (sin lotes vencidos) es menor o
-// igual al umbral, en unidad base. Incluye los que no tienen lotes.
+// Producto que ya tuvo al menos un lote. Uno recien creado en el catalogo, sin ingresos,
+// no esta "por agotarse": todavia no se ha usado (design.md 13.5).
+const TUVO_LOTES = sequelize.literal(`EXISTS (
+  SELECT 1
+  FROM inventario_almacen_lote AS l
+  WHERE l.producto_id = "InventarioAlmacenProducto"."id"
+)`);
+
+// Alerta de stock bajo: productos que ya tuvieron lotes y cuyo stock disponible (sin lotes
+// vencidos) es menor o igual al umbral, en unidad base. Medida transitoria hasta tener el
+// stock minimo por insumo (design.md 13.5).
 export const getProductosPorAgotarse = async (req, res) => {
   try {
     const umbral = Number(req.query.umbral ?? 0);
@@ -202,7 +211,12 @@ export const getProductosPorAgotarse = async (req, res) => {
           [disponible, 'stock_disponible_base']
         ]
       },
-      where: sequelize.where(disponible, { [Op.lte]: umbral }),
+      where: {
+        [Op.and]: [
+          sequelize.where(disponible, { [Op.lte]: umbral }),
+          TUVO_LOTES
+        ]
+      },
       order: [
         [disponible, 'ASC'],
         ['nombre', 'ASC']

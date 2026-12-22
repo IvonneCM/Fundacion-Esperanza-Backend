@@ -290,9 +290,9 @@ router.post('/', validarDatosProducto, validarCampos, crearProducto);
  *     description: >
  *       Solo administradores. Productos cuyo stock disponible es menor o igual al `umbral`
  *       (en unidad base; por defecto 0, es decir, agotados). El stock disponible no cuenta
- *       los lotes vencidos; `stock_base` si los cuenta. Incluye los productos sin lotes.
- *       Ordenados del que menos tiene al que mas. No hay un minimo por producto: el umbral
- *       es el mismo para todos.
+ *       los lotes vencidos; `stock_base` si los cuenta. No incluye los productos que nunca
+ *       tuvieron un lote (recien creados en el catalogo). Ordenados del que menos tiene al
+ *       que mas. Todavia no hay un minimo por insumo: el umbral es el mismo para todos.
  *     security:
  *       - bearerAuth: []
  *     parameters:

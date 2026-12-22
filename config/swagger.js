@@ -267,6 +267,208 @@ const definicion = {
           }
         }
       },
+      CategoriaInsumo: {
+        type: 'object',
+        description: 'Categoria de insumos (lista fija). Son los 2 primeros digitos del codigo del insumo.',
+        properties: {
+          codigo: {
+            type: 'string',
+            example: '01'
+          },
+          nombre: {
+            type: 'string',
+            example: 'Artículos comestibles secos'
+          }
+        }
+      },
+      Insumo: {
+        type: 'object',
+        description: 'Insumo con sus totales y sus presentaciones. Las cantidades estan en la unidad base del insumo.',
+        properties: {
+          id: {
+            type: 'string',
+            format: 'uuid'
+          },
+          codigo: {
+            type: 'string',
+            description: 'Categoria (2 digitos) + insumo (2 digitos).',
+            example: '0102'
+          },
+          categoria: {
+            $ref: '#/components/schemas/CategoriaInsumo'
+          },
+          nombre: {
+            type: 'string',
+            example: 'Azúcar'
+          },
+          unidad_medida: {
+            type: 'string',
+            example: 'kg'
+          },
+          stock_minimo_base: {
+            type: 'number',
+            nullable: true,
+            description: 'Minimo en unidad base. Sin minimo, el insumo nunca alerta.',
+            example: 20
+          },
+          medida_casera_nombre: {
+            type: 'string',
+            nullable: true,
+            example: 'jarra'
+          },
+          medida_casera_cantidad: {
+            type: 'number',
+            nullable: true,
+            description: 'Cuanto es una medida casera, en unidad base.',
+            example: 0.56
+          },
+          stock_total_base: {
+            type: 'number',
+            example: 286.12
+          },
+          stock_disponible_base: {
+            type: 'number',
+            description: 'Sin contar los lotes vencidos.',
+            example: 286.12
+          },
+          bajo_minimo: {
+            type: 'boolean',
+            description: 'Hay minimo definido y el stock disponible llego a ese minimo.'
+          },
+          presentaciones: {
+            type: 'array',
+            description: 'Productos de este insumo, con stock y vencimientos. En GET /api/insumos/{id} cada uno trae ademas `lotes`.',
+            items: {
+              type: 'object',
+              properties: {
+                id: {
+                  type: 'string',
+                  format: 'uuid'
+                },
+                codigo: {
+                  type: 'string',
+                  example: '0102001'
+                },
+                nombre: {
+                  type: 'string'
+                },
+                tipo_envase: {
+                  type: 'string',
+                  example: 'quintal'
+                },
+                unidad_medida: {
+                  type: 'string'
+                },
+                contenido_neto_referencia: {
+                  type: 'number',
+                  example: 46
+                },
+                precio_referencia_bs: {
+                  type: 'number'
+                },
+                marca: {
+                  type: 'string',
+                  nullable: true
+                },
+                stock_base: {
+                  type: 'number'
+                },
+                stock_presentaciones: {
+                  type: 'number',
+                  nullable: true
+                },
+                stock_disponible_base: {
+                  type: 'number'
+                },
+                lotes_sin_fecha: {
+                  type: 'integer',
+                  description: 'Lotes con existencias y sin fecha de vencimiento (SFV).'
+                },
+                lotes_vencidos: {
+                  type: 'integer'
+                },
+                proximo_vencimiento: {
+                  type: 'string',
+                  format: 'date',
+                  nullable: true
+                }
+              }
+            }
+          }
+        }
+      },
+      InsumoCrear: {
+        type: 'object',
+        required: ['categoria', 'nombre', 'unidad_medida'],
+        properties: {
+          categoria: {
+            type: 'string',
+            enum: ['01', '02', '03', '04'],
+            description: 'Ver GET /api/categorias.',
+            example: '01'
+          },
+          nombre: {
+            type: 'string',
+            maxLength: 150,
+            example: 'Azúcar'
+          },
+          unidad_medida: {
+            type: 'string',
+            maxLength: 20,
+            description: 'Unidad base: kg, l, unidad, presa...',
+            example: 'kg'
+          },
+          stock_minimo_base: {
+            type: 'number',
+            minimum: 0,
+            nullable: true,
+            example: 20
+          },
+          medida_casera_nombre: {
+            type: 'string',
+            maxLength: 30,
+            nullable: true,
+            description: 'Va junto con medida_casera_cantidad, o ninguno.',
+            example: 'jarra'
+          },
+          medida_casera_cantidad: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            nullable: true,
+            example: 0.56
+          }
+        }
+      },
+      InsumoEditar: {
+        type: 'object',
+        required: ['nombre', 'unidad_medida'],
+        description: 'Igual que InsumoCrear, sin la categoria (no cambia).',
+        properties: {
+          nombre: {
+            type: 'string',
+            maxLength: 150
+          },
+          unidad_medida: {
+            type: 'string',
+            maxLength: 20
+          },
+          stock_minimo_base: {
+            type: 'number',
+            minimum: 0,
+            nullable: true
+          },
+          medida_casera_nombre: {
+            type: 'string',
+            maxLength: 30,
+            nullable: true
+          },
+          medida_casera_cantidad: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            nullable: true
+          }
+        }
+      },
       ProductoInventario: {
         type: 'object',
         description: 'Presentacion de un producto del almacen, con su stock calculado desde los lotes.',

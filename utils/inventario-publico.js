@@ -1,5 +1,6 @@
 import { fechaLocal, diasEntre } from './fechas-bolivia.js';
 import { bsDesdeUsd, tipoCambioPorDefecto } from './moneda.js';
+import { categoriaDeCodigo } from './categorias.js';
 
 // Postgres devuelve los numeric como texto; la API los entrega como numero.
 export const redondear = (valor, decimales = 2) => {
@@ -31,10 +32,8 @@ export const productoPublico = (producto) => {
     precio_referencia_usd: Number(producto.precio_referencia_usd),
     precio_referencia_bs: bsDesdeUsd(producto.precio_referencia_usd, tipoCambioPorDefecto()),
     tipo_cambio_usado: tipoCambioPorDefecto(),
-    producto_base_id: producto.producto_base_id ?? null,
+    insumo_id: producto.insumo_id,
     marca: producto.marca ?? null,
-    medida_casera_nombre: producto.medida_casera_nombre ?? null,
-    medida_casera_cantidad: aNumero(producto.medida_casera_cantidad),
     stock_base: stockBase,
     stock_presentaciones: contenido > 0 ? redondear(stockBase / contenido) : null,
     ...stockDisponible(producto)
@@ -51,6 +50,53 @@ const stockDisponible = (producto) => {
   }
 
   return { stock_disponible_base: Number(disponible) };
+};
+
+// Presentacion dentro de un insumo. `resumen` es la fila de resumirPresentaciones (utils/insumos.js).
+export const presentacionPublica = (producto, resumen) => {
+  const contenido = Number(producto.contenido_neto_referencia);
+  const stockBase = resumen ? Number(resumen.stock_base) : 0;
+
+  return {
+    id: producto.id,
+    codigo: producto.codigo,
+    nombre: producto.nombre,
+    tipo_envase: producto.tipo_envase,
+    unidad_medida: producto.unidad_medida,
+    contenido_neto_referencia: contenido,
+    precio_referencia_usd: Number(producto.precio_referencia_usd),
+    precio_referencia_bs: bsDesdeUsd(producto.precio_referencia_usd, tipoCambioPorDefecto()),
+    tipo_cambio_usado: tipoCambioPorDefecto(),
+    marca: producto.marca ?? null,
+    insumo_id: producto.insumo_id,
+    stock_base: stockBase,
+    stock_presentaciones: contenido > 0 ? redondear(stockBase / contenido) : null,
+    stock_disponible_base: resumen ? Number(resumen.stock_disponible_base) : 0,
+    lotes_sin_fecha: resumen ? Number(resumen.lotes_sin_fecha) : 0,
+    lotes_vencidos: resumen ? Number(resumen.lotes_vencidos) : 0,
+    proximo_vencimiento: resumen?.proximo_vencimiento ? fechaLocal(resumen.proximo_vencimiento) : null
+  };
+};
+
+// Insumo con sus totales. `resumen` es la fila de resumirInsumos; `presentaciones` ya viene armada.
+export const insumoPublico = (insumo, resumen, presentaciones = []) => {
+  const minimo = aNumero(insumo.stock_minimo_base);
+  const disponible = resumen ? Number(resumen.stock_disponible_base) : 0;
+
+  return {
+    id: insumo.id,
+    codigo: insumo.codigo,
+    categoria: categoriaDeCodigo(insumo.codigo),
+    nombre: insumo.nombre,
+    unidad_medida: insumo.unidad_medida,
+    stock_minimo_base: minimo,
+    medida_casera_nombre: insumo.medida_casera_nombre ?? null,
+    medida_casera_cantidad: aNumero(insumo.medida_casera_cantidad),
+    stock_total_base: resumen ? Number(resumen.stock_total_base) : 0,
+    stock_disponible_base: disponible,
+    bajo_minimo: minimo !== null && disponible <= minimo,
+    presentaciones
+  };
 };
 
 export const lotePublico = (lote) => {
@@ -258,6 +304,8 @@ export const salidaPublico = (salida, origenes) => {
 
 export default {
   productoPublico,
+  presentacionPublica,
+  insumoPublico,
   lotePublico,
   detalleIngresoPublico,
   ingresoPublico,

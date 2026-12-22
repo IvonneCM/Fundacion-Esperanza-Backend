@@ -28,9 +28,9 @@ const validarInsumos = (obligatorio) => {
     (obligatorio ? regla : regla.optional())
       .isArray({ min: 1, max: 100 })
       .withMessage('La receta necesita entre 1 y 100 insumos'),
-    body('insumos.*.producto_id')
+    body('insumos.*.insumo_id')
       .isUUID()
-      .withMessage('Cada insumo necesita un producto_id valido'),
+      .withMessage('Cada insumo necesita un insumo_id valido'),
     body('insumos.*.cantidad_requerida')
       .isFloat({ gt: 0, max: 99999999 })
       .withMessage('La cantidad requerida por persona debe ser un numero mayor a 0')
@@ -84,7 +84,7 @@ const validarAlMenosUnCampo = body().custom((cuerpo) => {
  *           type: string
  *         description: Coincidencia parcial en el nombre.
  *       - in: query
- *         name: producto_id
+ *         name: insumo_id
  *         schema:
  *           type: string
  *           format: uuid
@@ -146,8 +146,8 @@ const validarAlMenosUnCampo = body().custom((cuerpo) => {
  *     summary: Crear una receta
  *     description: >
  *       Solo administradores. Se guarda en una transaccion. Debe tener al menos un insumo (RF-12).
- *       Cada `producto_id` debe ser una **base** o un producto sin base, nunca una presentacion
- *       (400), y no puede repetirse. `cantidad_requerida` es por persona, en la unidad base.
+ *       Cada `insumo_id` debe ser un insumo existente (`GET /api/insumos`; 400 si no existe)
+ *       y no puede repetirse. `cantidad_requerida` es por persona, en la unidad base.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -172,7 +172,7 @@ const validarAlMenosUnCampo = body().custom((cuerpo) => {
  *                 receta:
  *                   $ref: '#/components/schemas/Receta'
  *       400:
- *         description: Datos invalidos, insumo inexistente, repetido o que es una presentacion.
+ *         description: Datos invalidos, insumo inexistente o repetido.
  *         content:
  *           application/json:
  *             schema:
@@ -198,10 +198,10 @@ router.get(
       .trim()
       .isLength({ max: 100 })
       .withMessage('El termino de busqueda no puede superar los 100 caracteres'),
-    query('producto_id')
+    query('insumo_id')
       .optional()
       .isUUID()
-      .withMessage('producto_id debe ser un UUID valido'),
+      .withMessage('insumo_id debe ser un UUID valido'),
     ...validarPaginacion
   ],
   validarCampos,
@@ -222,9 +222,10 @@ router.post(
  *     tags: [Recetas]
  *     summary: Obtener una receta con sus insumos
  *     description: >
- *       Solo administradores. Cada insumo trae el stock disponible hoy (suma de la base y todas
- *       sus presentaciones, sin lotes vencidos), el precio vigente por unidad base (lote que
- *       vence primero; si no hay stock, el de referencia) y el costo por persona.
+ *       Solo administradores. Cada insumo trae el stock disponible hoy (suma de todas sus
+ *       presentaciones, sin lotes vencidos), el precio vigente por unidad base (lote que
+ *       vence primero; si no hay stock, el de referencia mas barato de sus presentaciones) y el
+ *       costo por persona. Un insumo sin presentaciones no tiene precio (`null`) y cuesta 0.
  *     security:
  *       - bearerAuth: []
  *     parameters:

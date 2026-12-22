@@ -1,6 +1,6 @@
 import { Op } from 'sequelize';
 import { sequelize } from '../config/database.js';
-import { InventarioAlmacenProducto, Receta, RecetaInsumo } from '../models/index.js';
+import { Insumo, Receta, RecetaInsumo } from '../models/index.js';
 import { ErrorNegocio } from '../utils/error-negocio.js';
 import { resumirInsumos } from '../utils/insumos.js';
 import { redondear } from '../utils/inventario-publico.js';
@@ -14,16 +14,16 @@ const INCLUIR_INSUMOS = {
   as: 'insumos',
   include: [
     {
-      model: InventarioAlmacenProducto,
-      as: 'producto'
+      model: Insumo,
+      as: 'insumo'
     }
   ]
 };
 
-// Subconsulta con los ids de las recetas que usan un insumo, para filtrar por `producto_id`.
-const recetasDelInsumo = (productoId) => {
+// Subconsulta con los ids de las recetas que usan un insumo, para filtrar por `insumo_id`.
+const recetasDelInsumo = (insumoId) => {
   return sequelize.literal(
-    `(SELECT ri.receta_id FROM receta_insumos AS ri WHERE ri.insumo_id = ${sequelize.escape(productoId)})`
+    `(SELECT ri.receta_id FROM receta_insumos AS ri WHERE ri.insumo_id = ${sequelize.escape(insumoId)})`
   );
 };
 
@@ -50,34 +50,36 @@ const tipoCambioDe = (req) => {
   return Number.isFinite(pedido) && pedido > 0 ? pedido : tipoCambioPorDefecto();
 };
 
-// Receta con disponibilidad y precio vigente de cada insumo (design.md 11.3, 11.4 y 12.3).
+// Receta con disponibilidad y precio vigente de cada insumo (design.md 13.7 y 12.3).
 const recetaPublica = async (receta, tipoCambio) => {
-  const productos = receta.insumos.map((insumo) => insumo.producto);
-  const resumen = await resumirInsumos(productos);
+  const insumosDeLaReceta = receta.insumos.map((renglon) => renglon.insumo);
+  const resumen = await resumirInsumos(insumosDeLaReceta);
 
   let costoPorPersona = 0;
 
   const insumos = receta.insumos
-    .map((insumo) => {
-      const producto = insumo.producto;
-      const datos = resumen.get(producto.id);
-      const cantidad = Number(insumo.cantidad_requerida);
-      const costo = cantidad * datos.precio_base_usd;
+    .map((renglon) => {
+      const insumo = renglon.insumo;
+      const datos = resumen.get(insumo.id);
+      const cantidad = Number(renglon.cantidad_requerida);
+      // Un insumo sin presentaciones no tiene precio: cuesta 0 hasta que se le agregue una.
+      const precioBaseUsd = datos.precio_base_usd ?? 0;
+      const costo = cantidad * precioBaseUsd;
 
       costoPorPersona += costo;
 
       return {
-        producto_id: producto.id,
-        codigo: producto.codigo,
-        nombre: producto.nombre,
-        unidad_medida: producto.unidad_medida,
+        insumo_id: insumo.id,
+        codigo: insumo.codigo,
+        nombre: insumo.nombre,
+        unidad_medida: insumo.unidad_medida,
         cantidad_requerida: cantidad,
-        medida_casera_nombre: producto.medida_casera_nombre ?? null,
+        medida_casera_nombre: insumo.medida_casera_nombre ?? null,
         medida_casera_cantidad:
-          producto.medida_casera_cantidad === null ? null : Number(producto.medida_casera_cantidad),
+          insumo.medida_casera_cantidad === null ? null : Number(insumo.medida_casera_cantidad),
         stock_disponible_base: datos.stock_disponible_base,
         precio_base_usd: datos.precio_base_usd,
-        precio_base_bs: redondear(datos.precio_base_usd * tipoCambio, 4),
+        precio_base_bs: datos.precio_base_usd === null ? null : redondear(datos.precio_base_usd * tipoCambio, 4),
         precio_fuente: datos.precio_fuente,
         costo_por_persona_usd: redondear(costo, 4),
         costo_por_persona_bs: redondear(costo * tipoCambio, 4)
@@ -103,32 +105,23 @@ const buscarRecetaCompleta = (id, transaccion) => {
   });
 };
 
-// Cada insumo debe existir, no repetirse y ser una base (o un producto sin base).
+// Cada insumo debe existir y no repetirse en la receta.
 const validarInsumos = async (insumos, transaccion) => {
-  const ids = insumos.map((insumo) => insumo.producto_id);
+  const ids = insumos.map((insumo) => insumo.insumo_id);
 
   if (new Set(ids).size !== ids.length) {
     throw new ErrorNegocio(400, 'Un insumo no puede repetirse en la misma receta');
   }
 
-  const productos = await InventarioAlmacenProducto.findAll({
+  const encontrados = await Insumo.findAll({
     where: { id: { [Op.in]: ids } },
     transaction: transaccion
   });
-  const porId = new Map(productos.map((producto) => [producto.id, producto]));
+  const existentes = new Set(encontrados.map((insumo) => insumo.id));
 
   for (const id of ids) {
-    const producto = porId.get(id);
-
-    if (!producto) {
+    if (!existentes.has(id)) {
       throw new ErrorNegocio(400, `El insumo ${id} no existe`);
-    }
-
-    if (producto.producto_base_id) {
-      throw new ErrorNegocio(
-        400,
-        `${producto.nombre} es una presentacion; la receta debe usar el producto base de ese insumo`
-      );
     }
   }
 };
@@ -137,7 +130,7 @@ const guardarInsumos = (recetaId, insumos, transaccion) => {
   return RecetaInsumo.bulkCreate(
     insumos.map((insumo) => ({
       receta_id: recetaId,
-      insumo_id: insumo.producto_id,
+      insumo_id: insumo.insumo_id,
       cantidad_requerida: insumo.cantidad_requerida
     })),
     { transaction: transaccion }
@@ -146,7 +139,7 @@ const guardarInsumos = (recetaId, insumos, transaccion) => {
 
 export const getRecetas = async (req, res) => {
   try {
-    const { buscar, producto_id: productoId } = req.query;
+    const { buscar, insumo_id: insumoId } = req.query;
     const pagina = Number(req.query.pagina ?? 1);
     const limite = Number(req.query.limite ?? 20);
 
@@ -156,8 +149,8 @@ export const getRecetas = async (req, res) => {
       where.nombre = { [Op.iLike]: `%${buscar}%` };
     }
 
-    if (productoId) {
-      where.id = { [Op.in]: recetasDelInsumo(productoId) };
+    if (insumoId) {
+      where.id = { [Op.in]: recetasDelInsumo(insumoId) };
     }
 
     const { rows, count } = await Receta.findAndCountAll({
@@ -221,7 +214,7 @@ export const getDisponibilidadReceta = async (req, res) => {
       const faltante = Math.max(0, redondear(requerido - insumo.stock_disponible_base, 4));
 
       return {
-        producto_id: insumo.producto_id,
+        insumo_id: insumo.insumo_id,
         codigo: insumo.codigo,
         nombre: insumo.nombre,
         unidad_medida: insumo.unidad_medida,

@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import {
   getProductos,
-  getProductosPorAgotarse,
   getProducto,
   crearProducto,
   actualizarProducto
 } from '../controllers/productos.js';
+import { getKardexProducto } from '../controllers/kardex.js';
 import { validarCampos } from '../middlewares/validar-campos.js';
 import { validarJWT } from '../middlewares/validar-jwt.js';
 import { validarPaginacion } from '../middlewares/validar-paginacion.js';
@@ -20,13 +20,9 @@ const validarId = param('id')
   .isUUID()
   .withMessage('El id del producto debe ser un UUID valido');
 
+// Campos que se envian al crear y al editar. El codigo y el insumo se validan aparte
+// porque en el alta son opcional y obligatorio, y en la edicion al reves.
 const validarDatosProducto = [
-  body('codigo')
-    .trim()
-    .notEmpty()
-    .withMessage('El codigo es obligatorio')
-    .isLength({ max: 10 })
-    .withMessage('El codigo no puede superar 10 caracteres'),
   body('nombre')
     .trim()
     .notEmpty()
@@ -70,40 +66,41 @@ const validarDatosProducto = [
 
       return true;
     }),
-  body('producto_base_id')
-    .optional({ nullable: true })
-    .isUUID()
-    .withMessage('El producto base debe ser un UUID valido'),
   body('marca')
     .optional({ nullable: true })
     .isString()
     .withMessage('La marca debe ser texto')
     .trim()
     .isLength({ max: 100 })
-    .withMessage('La marca no puede superar 100 caracteres'),
-  body('medida_casera_nombre')
+    .withMessage('La marca no puede superar 100 caracteres')
+];
+
+// Alta: el insumo es obligatorio y el codigo opcional (si falta, se arma solo).
+const validarAltaProducto = [
+  body('insumo_id')
+    .isUUID()
+    .withMessage('El insumo es obligatorio y debe ser un UUID valido'),
+  body('codigo')
     .optional({ nullable: true })
-    .isString()
-    .withMessage('El nombre de la medida casera debe ser texto')
     .trim()
-    .isLength({ max: 30 })
-    .withMessage('El nombre de la medida casera no puede superar 30 caracteres'),
-  body('medida_casera_cantidad')
+    .isLength({ max: 10 })
+    .withMessage('El codigo no puede superar 10 caracteres'),
+  ...validarDatosProducto
+];
+
+// Edicion: el codigo es obligatorio; el insumo no cambia (si llega, debe ser el mismo).
+const validarEdicionProducto = [
+  body('insumo_id')
     .optional({ nullable: true })
-    .isFloat({ gt: 0, max: 999999 })
-    .withMessage('La cantidad de la medida casera debe ser un numero mayor a 0')
-    .toFloat(),
-  body()
-    .custom((cuerpo) => {
-      const tieneNombre = Boolean(String(cuerpo.medida_casera_nombre ?? '').trim());
-      const tieneCantidad = cuerpo.medida_casera_cantidad !== undefined && cuerpo.medida_casera_cantidad !== null;
-
-      if (tieneNombre !== tieneCantidad) {
-        throw new Error('La medida casera lleva nombre y cantidad juntos, o ninguno');
-      }
-
-      return true;
-    })
+    .isUUID()
+    .withMessage('El insumo debe ser un UUID valido'),
+  body('codigo')
+    .trim()
+    .notEmpty()
+    .withMessage('El codigo es obligatorio')
+    .isLength({ max: 10 })
+    .withMessage('El codigo no puede superar 10 caracteres'),
+  ...validarDatosProducto
 ];
 
 /**
@@ -113,8 +110,10 @@ const validarDatosProducto = [
  *     tags: [Inventario]
  *     summary: Listar productos del almacen
  *     description: >
- *       Solo administradores. Cada producto es una presentacion (arroz a granel, arroz por
- *       quintal y arroz en caja son tres productos). Incluye el stock, calculado como la suma
+ *       Solo administradores. Cada producto es una presentacion de un insumo (arroz a granel,
+ *       arroz por quintal y arroz en caja son tres productos del insumo Arroz; la respuesta
+ *       trae `insumo`). Para la lista agrupada por insumo usa `GET /api/insumos`. Incluye el
+ *       stock, calculado como la suma
  *       de `cantidad_actual` de sus lotes: `stock_base` en la unidad base del producto y
  *       `stock_presentaciones` dividido por el contenido neto. Orden por nombre.
  *     security:
@@ -131,16 +130,11 @@ const validarDatosProducto = [
  *           type: string
  *         description: Tipo de envase exacto (sin distinguir mayusculas).
  *       - in: query
- *         name: solo_bases
- *         schema:
- *           type: boolean
- *         description: true = solo productos sin base (los insumos, para el selector de recetas).
- *       - in: query
- *         name: producto_base_id
+ *         name: insumo_id
  *         schema:
  *           type: string
  *           format: uuid
- *         description: Solo las presentaciones de esa base.
+ *         description: Solo las presentaciones de ese insumo.
  *       - in: query
  *         name: pagina
  *         schema:
@@ -197,12 +191,13 @@ const validarDatosProducto = [
  *     tags: [Inventario]
  *     summary: Registrar un producto del almacen
  *     description: >
- *       Solo administradores. El `codigo` es unico y se normaliza a mayusculas. Las cantidades
+ *       Solo administradores. Crea una presentacion de un insumo (`insumo_id`, obligatorio;
+ *       primero se crea el insumo con `POST /api/insumos`). La `unidad_medida` debe ser la de su
+ *       insumo (409). El `codigo` es opcional: si no se envia, se arma solo (codigo del insumo
+ *       de 4 digitos + siguiente numero libre de 3, por ejemplo `0102003`). Si se envia, debe
+ *       tener 7 digitos y empezar con el codigo del insumo (400); es unico (409). Las cantidades
  *       del inventario se guardan en `unidad_medida` (unidad base); `contenido_neto_referencia`
  *       es cuantas unidades base trae una presentacion; el precio es por presentacion.
- *       Con `producto_base_id` el producto es presentacion de ese insumo: la base debe existir,
- *       no ser a su vez presentacion (400/409) y tener la misma `unidad_medida`. La medida casera
- *       (`medida_casera_nombre` + `medida_casera_cantidad`, ej. jarra 0.51 kg) solo va en una base.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -264,108 +259,28 @@ router.get(
       .trim()
       .isLength({ max: 30 })
       .withMessage('El tipo de envase no puede superar 30 caracteres'),
-    query('solo_bases')
-      .optional()
-      .isBoolean()
-      .withMessage('solo_bases debe ser true o false')
-      .toBoolean(),
-    query('producto_base_id')
+    query('insumo_id')
       .optional()
       .isUUID()
-      .withMessage('producto_base_id debe ser un UUID valido'),
+      .withMessage('insumo_id debe ser un UUID valido'),
     ...validarPaginacion
   ],
   validarCampos,
   getProductos
 );
 
-router.post('/', validarDatosProducto, validarCampos, crearProducto);
+router.post('/', validarAltaProducto, validarCampos, crearProducto);
 
 /**
  * @openapi
- * /api/productos/por-agotarse:
- *   get:
- *     tags: [Inventario]
- *     summary: Alerta de productos por agotarse
- *     description: >
- *       Solo administradores. Productos cuyo stock disponible es menor o igual al `umbral`
- *       (en unidad base; por defecto 0, es decir, agotados). El stock disponible no cuenta
- *       los lotes vencidos; `stock_base` si los cuenta. No incluye los productos que nunca
- *       tuvieron un lote (recien creados en el catalogo). Ordenados del que menos tiene al
- *       que mas. Todavia no hay un minimo por insumo: el umbral es el mismo para todos.
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: query
- *         name: umbral
- *         schema:
- *           type: number
- *           default: 0
- *           minimum: 0
- *       - in: query
- *         name: pagina
- *         schema:
- *           type: integer
- *           default: 1
- *       - in: query
- *         name: limite
- *         schema:
- *           type: integer
- *           default: 20
- *           maximum: 100
- *     responses:
- *       200:
- *         description: Productos con poco o ningun stock disponible.
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 ok:
- *                   type: boolean
- *                   example: true
- *                 msg:
- *                   type: string
- *                 umbral:
- *                   type: number
- *                 total:
- *                   type: integer
- *                 pagina:
- *                   type: integer
- *                 limite:
- *                   type: integer
- *                 productos:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/ProductoInventario'
- *       400:
- *         description: Parametros invalidos.
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/ErrorValidacion'
- *       401:
- *         description: Sin token o token invalido.
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Error'
- *       403:
- *         description: El rol del usuario no es admin.
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Error'
  * /api/productos/{id}:
  *   get:
  *     tags: [Inventario]
  *     summary: Obtener un producto con su stock y sus lotes
  *     description: >
- *       Solo administradores. Los lotes devueltos son los que tienen existencias, ordenados por
- *       fecha de vencimiento (FEFO). Si el producto no tiene base (es un insumo), agrega
- *       `presentaciones` (con su stock) e `insumo`: stock total y disponible de todas ellas y el
- *       precio vigente por unidad base (lote que vence primero; si no hay stock, el de referencia).
- *       Si es presentacion de otro, agrega `base`.
+ *       Solo administradores. Trae el producto (con su `insumo`) y los lotes con existencias,
+ *       ordenados por fecha de vencimiento (FEFO; los SFV al final). Para ver todas las
+ *       presentaciones de un insumo y sus totales usa `GET /api/insumos/{id}`.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -422,7 +337,9 @@ router.post('/', validarDatosProducto, validarCampos, crearProducto);
  *     tags: [Inventario]
  *     summary: Editar un producto
  *     description: >
- *       Solo administradores. Reemplaza todos los campos. Si el producto ya tiene lotes, no se
+ *       Solo administradores. Reemplaza todos los campos. El insumo no cambia (si se envia,
+ *       debe ser el mismo). La `unidad_medida` debe ser la de su insumo. Si el `codigo` cambia,
+ *       debe tener 7 digitos y empezar con el codigo del insumo. Si el producto ya tiene lotes, no se
  *       puede cambiar `unidad_medida` ni `contenido_neto_referencia` (responde 409): las
  *       cantidades y los precios ya registrados dependen de ellos.
  *     security:
@@ -486,22 +403,141 @@ router.post('/', validarDatosProducto, validarCampos, crearProducto);
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
+/**
+ * @openapi
+ * /api/productos/{id}/kardex:
+ *   get:
+ *     tags: [Inventario]
+ *     summary: Kardex de un producto
+ *     description: >
+ *       Solo administradores. Reemplaza las hojas de kardex del Excel: todos los movimientos del
+ *       producto (ingresos, salidas y ajustes) con el saldo corrido, sin tabla propia (se calcula
+ *       juntando los detalles de ingreso y de salida de sus lotes).
+ *
+ *       Orden por dia (calendario de La Paz) y, dentro del dia, las entradas antes que las salidas.
+ *       Cada fila es un detalle, es decir un lote: un documento con varios lotes del producto da
+ *       varias filas. Los movimientos `anulado` salen en la lista con su motivo pero no suman ni
+ *       restan al saldo. El inventario inicial es un ingreso de tipo `ajuste` y aparece como la
+ *       primera fila. `desde` y `hasta` (YYYY-MM-DD, inclusivos) recortan la lista; el saldo
+ *       corrido de las filas siempre arrastra los movimientos anteriores, y `saldo_inicial_base`
+ *       es el saldo antes de `desde`.
+ *
+ *       `control` compara el saldo de todos los movimientos activos con las existencias de los
+ *       lotes: `descuadre_base` debe ser 0.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: desde
+ *         schema:
+ *           type: string
+ *           format: date
+ *       - in: query
+ *         name: hasta
+ *         schema:
+ *           type: string
+ *           format: date
+ *     responses:
+ *       200:
+ *         description: Kardex del producto.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 ok:
+ *                   type: boolean
+ *                 msg:
+ *                   type: string
+ *                 producto:
+ *                   type: object
+ *                   description: La presentacion con su stock, vencimientos y su insumo (las tres tarjetas de la pantalla).
+ *                 desde:
+ *                   type: string
+ *                   format: date
+ *                   nullable: true
+ *                 hasta:
+ *                   type: string
+ *                   format: date
+ *                   nullable: true
+ *                 saldo_inicial_base:
+ *                   type: number
+ *                 saldo_inicial_presentaciones:
+ *                   type: number
+ *                   nullable: true
+ *                 total:
+ *                   type: integer
+ *                 movimientos:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/KardexMovimiento'
+ *                 control:
+ *                   type: object
+ *                   properties:
+ *                     saldo_final_base:
+ *                       type: number
+ *                     stock_base:
+ *                       type: number
+ *                     descuadre_base:
+ *                       type: number
+ *       400:
+ *         description: Id o fechas invalidos.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorValidacion'
+ *       401:
+ *         description: Sin token o token invalido.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       403:
+ *         description: El rol del usuario no es admin.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       404:
+ *         description: Producto no encontrado.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
 router.get(
-  '/por-agotarse',
+  '/:id/kardex',
   [
-    query('umbral')
+    validarId,
+    query('desde')
       .optional()
-      .isFloat({ min: 0, max: 99999999.99 })
-      .withMessage('El umbral debe ser un numero mayor o igual a 0')
-      .toFloat(),
-    ...validarPaginacion
+      .isDate({ format: 'YYYY-MM-DD', strictMode: true })
+      .withMessage('desde debe ser una fecha YYYY-MM-DD'),
+    query('hasta')
+      .optional()
+      .isDate({ format: 'YYYY-MM-DD', strictMode: true })
+      .withMessage('hasta debe ser una fecha YYYY-MM-DD'),
+    query()
+      .custom((consulta) => {
+        if (consulta.desde && consulta.hasta && consulta.desde > consulta.hasta) {
+          throw new Error('desde no puede ser posterior a hasta');
+        }
+
+        return true;
+      })
   ],
   validarCampos,
-  getProductosPorAgotarse
+  getKardexProducto
 );
 
 router.get('/:id', validarId, validarCampos, getProducto);
 
-router.put('/:id', validarId, validarDatosProducto, validarCampos, actualizarProducto);
+router.put('/:id', validarId, validarEdicionProducto, validarCampos, actualizarProducto);
 
 export default router;

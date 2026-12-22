@@ -267,6 +267,133 @@ const definicion = {
           }
         }
       },
+      KardexMovimiento: {
+        type: 'object',
+        description: 'Una fila del kardex: un detalle (lote) de un ingreso, una salida o un ajuste. Cantidades en unidad base y en presentaciones; las que no aplican van en null.',
+        properties: {
+          fecha: {
+            type: 'string',
+            format: 'date-time'
+          },
+          dia: {
+            type: 'string',
+            format: 'date',
+            description: 'Dia en el calendario de La Paz; es el que ordena el kardex.'
+          },
+          tipo: {
+            type: 'string',
+            enum: ['ingreso', 'salida', 'ajuste_ingreso', 'ajuste_salida']
+          },
+          documento: {
+            type: 'object',
+            properties: {
+              id: {
+                type: 'string',
+                format: 'uuid'
+              },
+              numero: {
+                type: 'string',
+                nullable: true,
+                description: 'N.º CIA (ingresos) o CSA (salidas), si se anoto.'
+              },
+              subtipo: {
+                type: 'string',
+                description: 'compra, donacion, traspaso o ajuste (ingresos); consumo o ajuste (salidas).'
+              }
+            }
+          },
+          estado: {
+            type: 'string',
+            enum: ['activo', 'anulado'],
+            description: 'Un movimiento anulado no suma ni resta al saldo.'
+          },
+          motivo_anulacion: {
+            type: 'string',
+            nullable: true
+          },
+          entrada_base: {
+            type: 'number',
+            nullable: true
+          },
+          entrada_presentaciones: {
+            type: 'number',
+            nullable: true
+          },
+          salida_base: {
+            type: 'number',
+            nullable: true
+          },
+          salida_presentaciones: {
+            type: 'number',
+            nullable: true
+          },
+          saldo_base: {
+            type: 'number',
+            description: 'Saldo corrido despues de este movimiento, en unidad base.'
+          },
+          saldo_presentaciones: {
+            type: 'number',
+            nullable: true
+          },
+          vence_el: {
+            type: 'string',
+            format: 'date',
+            nullable: true,
+            description: 'Vencimiento del lote; null = SFV (sin fecha de vencimiento).'
+          },
+          observaciones: {
+            type: 'string',
+            nullable: true
+          },
+          motivo: {
+            type: 'string',
+            nullable: true,
+            description: 'Solo en ingresos.'
+          },
+          proveedor: {
+            type: 'string',
+            nullable: true,
+            description: 'Solo en ingresos.'
+          },
+          precio_unitario_bs: {
+            type: 'number',
+            nullable: true,
+            description: 'Solo en ingresos. Por presentacion.'
+          },
+          origen: {
+            type: 'string',
+            nullable: true,
+            description: 'Solo en salidas: tipo del ingreso mas antiguo del lote (compra, donacion...).'
+          },
+          receptor: {
+            type: 'object',
+            description: 'Solo en salidas.',
+            properties: {
+              nombre: {
+                type: 'string',
+                nullable: true
+              },
+              ci: {
+                type: 'string',
+                nullable: true
+              },
+              recibido_conforme: {
+                type: 'boolean',
+                nullable: true
+              }
+            }
+          },
+          dias_vencido: {
+            type: 'integer',
+            nullable: true,
+            description: 'Solo en salidas de lotes vencidos.'
+          },
+          motivo_vencido: {
+            type: 'string',
+            nullable: true
+          }
+        }
+      },
       CategoriaInsumo: {
         type: 'object',
         description: 'Categoria de insumos (lista fija). Son los 2 primeros digitos del codigo del insumo.',
@@ -515,28 +642,37 @@ const definicion = {
             type: 'number',
             example: 6.96
           },
-          producto_base_id: {
+          insumo_id: {
             type: 'string',
             format: 'uuid',
-            nullable: true,
-            description: 'Insumo del que es presentacion. null = es un insumo por si mismo (base o producto suelto).'
+            description: 'Insumo del que es presentacion.'
+          },
+          insumo: {
+            type: 'object',
+            description: 'Resumen del insumo (la medida casera y el minimo estan en GET /api/insumos).',
+            properties: {
+              id: {
+                type: 'string',
+                format: 'uuid'
+              },
+              codigo: {
+                type: 'string',
+                example: '0102'
+              },
+              nombre: {
+                type: 'string',
+                example: 'Azúcar'
+              },
+              unidad_medida: {
+                type: 'string',
+                example: 'kg'
+              }
+            }
           },
           marca: {
             type: 'string',
             nullable: true,
             maxLength: 100
-          },
-          medida_casera_nombre: {
-            type: 'string',
-            nullable: true,
-            description: 'Solo en bases. Ej. jarra.',
-            example: 'jarra'
-          },
-          medida_casera_cantidad: {
-            type: 'number',
-            nullable: true,
-            description: 'Cuanto es una medida casera, en unidad base.',
-            example: 0.51
           },
           stock_base: {
             type: 'number',
@@ -548,23 +684,23 @@ const definicion = {
             description: 'stock_base dividido por el contenido neto.',
             example: 2
           },
-          stock_disponible_base: {
-            type: 'number',
-            description: 'Stock sin contar los lotes vencidos, en unidad base. Solo en GET /api/productos/por-agotarse.',
-            example: 46
-          }
         }
       },
       ProductoInventarioCrear: {
         type: 'object',
-        required: ['codigo', 'nombre', 'tipo_envase', 'unidad_medida', 'contenido_neto_referencia'],
-        description: 'Indique el precio de referencia en Bs (precio_referencia_bs) o en USD (precio_referencia_usd). Si llegan los dos, manda el USD.',
+        required: ['insumo_id', 'nombre', 'tipo_envase', 'unidad_medida', 'contenido_neto_referencia'],
+        description: 'Indique el precio de referencia en Bs (precio_referencia_bs) o en USD (precio_referencia_usd). Si llegan los dos, manda el USD. En PUT el codigo es obligatorio y el insumo_id, si se envia, debe ser el mismo.',
         properties: {
+          insumo_id: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Insumo del que es presentacion (GET /api/insumos). Su unidad_medida debe ser la del insumo.'
+          },
           codigo: {
             type: 'string',
             maxLength: 10,
-            description: 'Unico. Se normaliza a mayusculas.',
-            example: 'ARR-Q'
+            description: 'Opcional al crear: si falta se arma solo (codigo del insumo + 3 digitos). Si se envia, 7 digitos que empiezan con el codigo del insumo. Unico.',
+            example: '0102001'
           },
           nombre: {
             type: 'string',
@@ -597,29 +733,10 @@ const definicion = {
             description: 'Alternativa al USD: se convierte con el tipo de cambio por defecto del servidor.',
             example: 382.8
           },
-          producto_base_id: {
-            type: 'string',
-            format: 'uuid',
-            nullable: true,
-            description: 'Hace de este producto una presentacion de esa base. Misma unidad de medida; un solo nivel.'
-          },
           marca: {
             type: 'string',
             nullable: true,
             maxLength: 100
-          },
-          medida_casera_nombre: {
-            type: 'string',
-            nullable: true,
-            maxLength: 30,
-            description: 'Solo en bases; va junto con medida_casera_cantidad.',
-            example: 'jarra'
-          },
-          medida_casera_cantidad: {
-            type: 'number',
-            nullable: true,
-            exclusiveMinimum: 0,
-            example: 0.51
           }
         }
       },
@@ -673,7 +790,7 @@ const definicion = {
             items: {
               type: 'object',
               properties: {
-                producto_id: {
+                insumo_id: {
                   type: 'string',
                   format: 'uuid'
                 },
@@ -745,12 +862,12 @@ const definicion = {
             minItems: 1,
             items: {
               type: 'object',
-              required: ['producto_id', 'cantidad_requerida'],
+              required: ['insumo_id', 'cantidad_requerida'],
               properties: {
-                producto_id: {
+                insumo_id: {
                   type: 'string',
                   format: 'uuid',
-                  description: 'Base del insumo (nunca una presentacion).'
+                  description: 'Insumo de la receta (ver GET /api/insumos).'
                 },
                 cantidad_requerida: {
                   type: 'number',
@@ -780,9 +897,9 @@ const definicion = {
             minItems: 1,
             items: {
               type: 'object',
-              required: ['producto_id', 'cantidad_requerida'],
+              required: ['insumo_id', 'cantidad_requerida'],
               properties: {
-                producto_id: {
+                insumo_id: {
                   type: 'string',
                   format: 'uuid'
                 },
@@ -838,7 +955,7 @@ const definicion = {
             items: {
               type: 'object',
               properties: {
-                producto_id: {
+                insumo_id: {
                   type: 'string',
                   format: 'uuid'
                 },

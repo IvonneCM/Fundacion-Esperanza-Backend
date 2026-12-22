@@ -33,6 +33,14 @@ export const productoPublico = (producto) => {
     precio_referencia_bs: bsDesdeUsd(producto.precio_referencia_usd, tipoCambioPorDefecto()),
     tipo_cambio_usado: tipoCambioPorDefecto(),
     insumo_id: producto.insumo_id,
+    insumo: producto.insumo
+      ? {
+          id: producto.insumo.id,
+          codigo: producto.insumo.codigo,
+          nombre: producto.insumo.nombre,
+          unidad_medida: producto.insumo.unidad_medida
+        }
+      : undefined,
     marca: producto.marca ?? null,
     stock_base: stockBase,
     stock_presentaciones: contenido > 0 ? redondear(stockBase / contenido) : null,

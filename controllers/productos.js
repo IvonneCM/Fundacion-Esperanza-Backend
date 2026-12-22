@@ -1,17 +1,16 @@
 import { Op } from 'sequelize';
 import { sequelize } from '../config/database.js';
+import Insumo from '../models/Insumo.js';
 import InventarioAlmacenProducto from '../models/InventarioAlmacenProducto.js';
 import InventarioAlmacenLote from '../models/InventarioAlmacenLote.js';
-import RecetaInsumo from '../models/RecetaInsumo.js';
 import { ErrorNegocio } from '../utils/error-negocio.js';
-import { resumirInsumos } from '../utils/insumos.js';
 import { tipoCambioPorDefecto, usdDesdeBs } from '../utils/moneda.js';
 import { responderError } from '../utils/responder-error.js';
 import { productoPublico, lotePublico } from '../utils/inventario-publico.js';
-import { inicioDelDia, fechaLocal } from '../utils/fechas-bolivia.js';
 
 const MENSAJE_NO_ENCONTRADO = 'Producto no encontrado';
 const MENSAJE_DUPLICADO = 'Ya existe un producto con ese codigo';
+const FORMATO_CODIGO = /^\d{7}$/;
 
 // Stock de un producto = suma de cantidad_actual de sus lotes (unidad base).
 // El alias de tabla "InventarioAlmacenProducto" lo genera Sequelize a partir del nombre del modelo.
@@ -23,6 +22,12 @@ const STOCK_BASE = sequelize.literal(`(
 
 const ATRIBUTOS_CON_STOCK = {
   include: [[STOCK_BASE, 'stock_base']]
+};
+
+const INCLUIR_INSUMO = {
+  model: Insumo,
+  as: 'insumo',
+  attributes: ['id', 'codigo', 'nombre', 'unidad_medida']
 };
 
 const normalizarCodigo = (codigo) => String(codigo).trim().toUpperCase();
@@ -47,72 +52,56 @@ const precioReferenciaUsd = (body) => {
   return usdDesdeBs(body.precio_referencia_bs, tipoCambioPorDefecto());
 };
 
-// Campos de agrupacion (design.md 11.1). PUT reemplaza todo: lo que no llega queda en null.
-const datosDeAgrupacion = (body) => {
-  return {
-    producto_base_id: body.producto_base_id ?? null,
-    marca: textoOpcional(body.marca),
-    medida_casera_nombre: textoOpcional(body.medida_casera_nombre),
-    medida_casera_cantidad: body.medida_casera_cantidad ?? null
-  };
+// La presentacion debe pertenecer a un insumo que exista y usar su misma unidad base
+// (design.md 13.2).
+const validarInsumo = async (insumoId, unidadMedida) => {
+  const insumo = await Insumo.findByPk(insumoId);
+
+  if (!insumo) {
+    throw new ErrorNegocio(400, 'El insumo no existe');
+  }
+
+  if (insumo.unidad_medida !== unidadMedida) {
+    throw new ErrorNegocio(409, `La unidad de medida debe ser la de su insumo (${insumo.unidad_medida})`);
+  }
+
+  return insumo;
 };
 
-// Reglas de producto base (design.md 11.1). Lanza ErrorNegocio; `producto` es el que se edita.
-const validarAgrupacion = async (datos, unidadMedida, producto) => {
-  if (producto) {
-    const presentaciones = await InventarioAlmacenProducto.count({
-      where: { producto_base_id: producto.id }
-    });
+// Codigo de presentacion: 7 digitos que empiezan con el codigo de su insumo (design.md 13.3).
+const validarCodigoDeInsumo = (codigo, insumo) => {
+  if (!FORMATO_CODIGO.test(codigo) || !codigo.startsWith(insumo.codigo)) {
+    throw new ErrorNegocio(
+      400,
+      `El codigo debe tener 7 digitos y empezar con el codigo del insumo (${insumo.codigo})`
+    );
+  }
+};
 
-    if (presentaciones > 0 && unidadMedida !== producto.unidad_medida) {
-      throw new ErrorNegocio(409, 'No se puede cambiar la unidad de un producto que es base de otras presentaciones');
-    }
+// Codigo del insumo + siguiente numero libre de 3 digitos entre sus presentaciones.
+const siguienteCodigo = async (insumo) => {
+  const existentes = await InventarioAlmacenProducto.findAll({
+    attributes: ['codigo'],
+    where: { codigo: { [Op.like]: `${insumo.codigo}___` } }
+  });
 
-    if (datos.producto_base_id && presentaciones > 0) {
-      throw new ErrorNegocio(409, 'Este producto es base de otras presentaciones y no puede tener a su vez una base');
-    }
+  const numeros = existentes
+    .filter((producto) => FORMATO_CODIGO.test(producto.codigo))
+    .map((producto) => Number(producto.codigo.slice(4)));
 
-    if (datos.producto_base_id) {
-      const recetas = await RecetaInsumo.count({
-        where: { insumo_id: producto.id }
-      });
+  const numero = numeros.length === 0 ? 1 : Math.max(...numeros) + 1;
 
-      if (recetas > 0) {
-        throw new ErrorNegocio(409, 'Este producto se usa como insumo en recetas y no puede pasar a ser presentacion de otro');
-      }
-    }
+  if (numero > 999) {
+    throw new ErrorNegocio(409, `El insumo ${insumo.codigo} ya tiene 999 presentaciones`);
   }
 
-  if (!datos.producto_base_id) {
-    return;
-  }
-
-  if (producto && datos.producto_base_id === producto.id) {
-    throw new ErrorNegocio(400, 'Un producto no puede ser su propia base');
-  }
-
-  if (datos.medida_casera_nombre) {
-    throw new ErrorNegocio(400, 'La medida casera solo va en un producto base');
-  }
-
-  const base = await InventarioAlmacenProducto.findByPk(datos.producto_base_id);
-
-  if (!base) {
-    throw new ErrorNegocio(400, 'El producto base no existe');
-  }
-
-  if (base.producto_base_id) {
-    throw new ErrorNegocio(409, 'La base elegida es a su vez presentacion de otro producto; solo se permite un nivel');
-  }
-
-  if (base.unidad_medida !== unidadMedida) {
-    throw new ErrorNegocio(409, `La unidad de medida debe ser la de su base (${base.unidad_medida})`);
-  }
+  return `${insumo.codigo}${String(numero).padStart(3, '0')}`;
 };
 
 const buscarProductoConStock = (id) => {
   return InventarioAlmacenProducto.findByPk(id, {
-    attributes: ATRIBUTOS_CON_STOCK
+    attributes: ATRIBUTOS_CON_STOCK,
+    include: [INCLUIR_INSUMO]
   });
 };
 
@@ -121,8 +110,7 @@ export const getProductos = async (req, res) => {
     const {
       buscar,
       tipo_envase: tipoEnvase,
-      solo_bases: soloBases,
-      producto_base_id: productoBaseId
+      insumo_id: insumoId
     } = req.query;
     const pagina = Number(req.query.pagina ?? 1);
     const limite = Number(req.query.limite ?? 20);
@@ -133,12 +121,8 @@ export const getProductos = async (req, res) => {
       where.tipo_envase = { [Op.iLike]: tipoEnvase };
     }
 
-    if (soloBases) {
-      where.producto_base_id = null;
-    }
-
-    if (productoBaseId) {
-      where.producto_base_id = productoBaseId;
+    if (insumoId) {
+      where.insumo_id = insumoId;
     }
 
     if (buscar) {
@@ -153,6 +137,7 @@ export const getProductos = async (req, res) => {
 
     const { rows, count } = await InventarioAlmacenProducto.findAndCountAll({
       attributes: ATRIBUTOS_CON_STOCK,
+      include: [INCLUIR_INSUMO],
       where,
       order: [['nombre', 'ASC']],
       offset: (pagina - 1) * limite,
@@ -172,73 +157,6 @@ export const getProductos = async (req, res) => {
   }
 };
 
-// Stock que se puede usar hoy: suma de los lotes que no estan vencidos. Se arma en cada
-// consulta porque depende de la fecha de hoy en La Paz.
-const stockDisponibleHoy = () => {
-  const desde = inicioDelDia(fechaLocal(new Date())).toISOString();
-
-  return sequelize.literal(`(
-    SELECT COALESCE(SUM(l.cantidad_actual), 0)
-    FROM inventario_almacen_lote AS l
-    WHERE l.producto_id = "InventarioAlmacenProducto"."id"
-      AND (l.fecha_expiracion IS NULL OR l.fecha_expiracion >= ${sequelize.escape(desde)})
-  )`);
-};
-
-// Producto que ya tuvo al menos un lote. Uno recien creado en el catalogo, sin ingresos,
-// no esta "por agotarse": todavia no se ha usado (design.md 13.5).
-const TUVO_LOTES = sequelize.literal(`EXISTS (
-  SELECT 1
-  FROM inventario_almacen_lote AS l
-  WHERE l.producto_id = "InventarioAlmacenProducto"."id"
-)`);
-
-// Alerta de stock bajo: productos que ya tuvieron lotes y cuyo stock disponible (sin lotes
-// vencidos) es menor o igual al umbral, en unidad base. Medida transitoria hasta tener el
-// stock minimo por insumo (design.md 13.5).
-export const getProductosPorAgotarse = async (req, res) => {
-  try {
-    const umbral = Number(req.query.umbral ?? 0);
-    const pagina = Number(req.query.pagina ?? 1);
-    const limite = Number(req.query.limite ?? 20);
-
-    const disponible = stockDisponibleHoy();
-
-    const { rows, count } = await InventarioAlmacenProducto.findAndCountAll({
-      attributes: {
-        include: [
-          [STOCK_BASE, 'stock_base'],
-          [disponible, 'stock_disponible_base']
-        ]
-      },
-      where: {
-        [Op.and]: [
-          sequelize.where(disponible, { [Op.lte]: umbral }),
-          TUVO_LOTES
-        ]
-      },
-      order: [
-        [disponible, 'ASC'],
-        ['nombre', 'ASC']
-      ],
-      offset: (pagina - 1) * limite,
-      limit: limite
-    });
-
-    return res.json({
-      ok: true,
-      msg: 'Productos por agotarse obtenidos',
-      umbral,
-      total: count,
-      pagina,
-      limite,
-      productos: rows.map(productoPublico)
-    });
-  } catch (error) {
-    responderError(res, error);
-  }
-};
-
 export const getProducto = async (req, res) => {
   try {
     const producto = await buscarProductoConStock(req.params.id);
@@ -247,42 +165,21 @@ export const getProducto = async (req, res) => {
       return res.status(404).json({ ok: false, msg: MENSAJE_NO_ENCONTRADO });
     }
 
-    // Lotes con existencias, en orden FEFO (primero el que vence antes).
+    // Lotes con existencias, en orden FEFO (primero el que vence antes; los SFV al final).
     const lotes = await InventarioAlmacenLote.findAll({
       where: {
         producto_id: producto.id,
         cantidad_actual: { [Op.gt]: 0 }
       },
-      order: [['fecha_expiracion', 'ASC']]
+      order: [['fecha_expiracion', 'ASC NULLS LAST']]
     });
 
-    const respuesta = {
+    return res.json({
       ok: true,
       msg: 'Producto obtenido',
       producto: productoPublico(producto),
       lotes: lotes.map(lotePublico)
-    };
-
-    if (producto.producto_base_id) {
-      const base = await InventarioAlmacenProducto.findByPk(producto.producto_base_id);
-
-      respuesta.base = base
-        ? { id: base.id, codigo: base.codigo, nombre: base.nombre, unidad_medida: base.unidad_medida }
-        : null;
-    } else {
-      // Es insumo por si mismo: se suman sus presentaciones (design.md 11.4).
-      const presentaciones = await InventarioAlmacenProducto.findAll({
-        attributes: ATRIBUTOS_CON_STOCK,
-        where: { producto_base_id: producto.id },
-        order: [['nombre', 'ASC']]
-      });
-      const resumen = await resumirInsumos([producto]);
-
-      respuesta.presentaciones = presentaciones.map(productoPublico);
-      respuesta.insumo = resumen.get(producto.id);
-    }
-
-    return res.json(respuesta);
+    });
   } catch (error) {
     responderError(res, error);
   }
@@ -290,19 +187,25 @@ export const getProducto = async (req, res) => {
 
 export const crearProducto = async (req, res) => {
   try {
-    const codigo = normalizarCodigo(req.body.codigo);
+    const insumo = await validarInsumo(req.body.insumo_id, req.body.unidad_medida);
 
-    const existente = await InventarioAlmacenProducto.findOne({
-      where: { codigo }
-    });
+    let codigo;
 
-    if (existente) {
-      return res.status(409).json({ ok: false, msg: MENSAJE_DUPLICADO });
+    if (textoOpcional(req.body.codigo)) {
+      codigo = normalizarCodigo(req.body.codigo);
+
+      validarCodigoDeInsumo(codigo, insumo);
+
+      const existente = await InventarioAlmacenProducto.findOne({
+        where: { codigo }
+      });
+
+      if (existente) {
+        return res.status(409).json({ ok: false, msg: MENSAJE_DUPLICADO });
+      }
+    } else {
+      codigo = await siguienteCodigo(insumo);
     }
-
-    const agrupacion = datosDeAgrupacion(req.body);
-
-    await validarAgrupacion(agrupacion, req.body.unidad_medida, null);
 
     const creado = await InventarioAlmacenProducto.create({
       codigo,
@@ -311,7 +214,8 @@ export const crearProducto = async (req, res) => {
       unidad_medida: req.body.unidad_medida,
       contenido_neto_referencia: req.body.contenido_neto_referencia,
       precio_referencia_usd: precioReferenciaUsd(req.body),
-      ...agrupacion
+      insumo_id: insumo.id,
+      marca: textoOpcional(req.body.marca)
     });
 
     const producto = await buscarProductoConStock(creado.id);
@@ -322,6 +226,10 @@ export const crearProducto = async (req, res) => {
       producto: productoPublico(producto)
     });
   } catch (error) {
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({ ok: false, msg: MENSAJE_DUPLICADO });
+    }
+
     responderError(res, error);
   }
 };
@@ -334,9 +242,16 @@ export const actualizarProducto = async (req, res) => {
       return res.status(404).json({ ok: false, msg: MENSAJE_NO_ENCONTRADO });
     }
 
+    if (req.body.insumo_id && req.body.insumo_id !== producto.insumo_id) {
+      throw new ErrorNegocio(400, 'El insumo de una presentacion no se puede cambiar');
+    }
+
+    const insumo = await validarInsumo(producto.insumo_id, req.body.unidad_medida);
     const codigo = normalizarCodigo(req.body.codigo);
 
     if (codigo !== producto.codigo) {
+      validarCodigoDeInsumo(codigo, insumo);
+
       const existente = await InventarioAlmacenProducto.findOne({
         where: { codigo }
       });
@@ -365,20 +280,13 @@ export const actualizarProducto = async (req, res) => {
       }
     }
 
-    const agrupacion = datosDeAgrupacion(req.body);
-
-    await validarAgrupacion(agrupacion, req.body.unidad_medida, producto);
-
     producto.codigo = codigo;
     producto.nombre = req.body.nombre;
     producto.tipo_envase = req.body.tipo_envase;
     producto.unidad_medida = req.body.unidad_medida;
     producto.contenido_neto_referencia = req.body.contenido_neto_referencia;
     producto.precio_referencia_usd = precioReferenciaUsd(req.body);
-    producto.producto_base_id = agrupacion.producto_base_id;
-    producto.marca = agrupacion.marca;
-    producto.medida_casera_nombre = agrupacion.medida_casera_nombre;
-    producto.medida_casera_cantidad = agrupacion.medida_casera_cantidad;
+    producto.marca = textoOpcional(req.body.marca);
     await producto.save();
 
     const actualizado = await buscarProductoConStock(producto.id);
@@ -395,7 +303,6 @@ export const actualizarProducto = async (req, res) => {
 
 export default {
   getProductos,
-  getProductosPorAgotarse,
   getProducto,
   crearProducto,
   actualizarProducto

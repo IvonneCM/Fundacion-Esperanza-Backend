@@ -27,7 +27,7 @@ const ATRIBUTOS_CON_STOCK = {
 const INCLUIR_INSUMO = {
   model: Insumo,
   as: 'insumo',
-  attributes: ['id', 'codigo', 'nombre', 'unidad_medida']
+  attributes: ['id', 'codigo', 'nombre', 'unidad_medida', 'medida_casera_nombre', 'medida_casera_cantidad']
 };
 
 const normalizarCodigo = (codigo) => String(codigo).trim().toUpperCase();

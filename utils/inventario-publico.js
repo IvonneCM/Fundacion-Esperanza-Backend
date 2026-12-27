@@ -38,7 +38,9 @@ export const productoPublico = (producto) => {
           id: producto.insumo.id,
           codigo: producto.insumo.codigo,
           nombre: producto.insumo.nombre,
-          unidad_medida: producto.insumo.unidad_medida
+          unidad_medida: producto.insumo.unidad_medida,
+          medida_casera_nombre: producto.insumo.medida_casera_nombre ?? null,
+          medida_casera_cantidad: aNumero(producto.insumo.medida_casera_cantidad)
         }
       : undefined,
     marca: producto.marca ?? null,

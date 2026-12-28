@@ -1,4 +1,4 @@
-import { Documento, FichaSocialDatos } from '../models/index.js';
+import { Documento, FichaSocialDatos, FichaSocialGrupoFamiliar } from '../models/index.js';
 import { normalizarTexto, similitud } from './similitud-texto.js';
 
 const MINIMO_SIMILITUD = 0.8;
@@ -48,6 +48,63 @@ export const buscarFichasSimilares = async (nombre, { minimo = MINIMO_SIMILITUD,
     }));
 };
 
+const MAXIMO_SUGERENCIAS = 3;
+
+// Prepara un buscador de personas del grupo familiar parecidas a un nombre (design.md §14.4). Carga el
+// grupo familiar una sola vez para comparar muchas filas de una misma hoja. Solo sugiere: nada se vincula.
+export const crearBuscadorDePersonas = async ({ minimo = MINIMO_SIMILITUD, transaccion } = {}) => {
+  const personas = await FichaSocialGrupoFamiliar.findAll({
+    attributes: ['id', 'ficha_social_id', 'nombre_apellido', 'parentesco'],
+    include: [
+      {
+        model: FichaSocialDatos,
+        as: 'fichaSocial',
+        attributes: ['id', 'nombre_paciente', 'ficha_reconstruida'],
+        include: [
+          {
+            model: Documento,
+            as: 'documento',
+            attributes: ['codigo']
+          }
+        ]
+      }
+    ],
+    transaction: transaccion
+  });
+
+  const claves = personas.map((persona) => ({
+    persona,
+    clave: claveDeNombre(persona.nombre_apellido)
+  }));
+
+  return (nombre) => {
+    const objetivo = claveDeNombre(nombre);
+
+    if (!objetivo) {
+      return [];
+    }
+
+    return claves
+      .map(({ persona, clave }) => ({ persona, parecido: similitud(objetivo, clave) }))
+      .filter((coincidencia) => coincidencia.parecido >= minimo)
+      .sort((a, b) => b.parecido - a.parecido)
+      .slice(0, MAXIMO_SUGERENCIAS)
+      .map(({ persona, parecido }) => ({
+        grupo_familiar_id: persona.id,
+        nombre_apellido: persona.nombre_apellido,
+        parentesco: persona.parentesco,
+        ficha: {
+          id: persona.fichaSocial.id,
+          codigo: persona.fichaSocial.documento?.codigo ?? null,
+          nombre_paciente: persona.fichaSocial.nombre_paciente,
+          ficha_reconstruida: persona.fichaSocial.ficha_reconstruida
+        },
+        similitud: Math.round(parecido * 100) / 100
+      }));
+  };
+};
+
 export default {
-  buscarFichasSimilares
+  buscarFichasSimilares,
+  crearBuscadorDePersonas
 };

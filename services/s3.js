@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -76,6 +77,19 @@ export const existeArchivo = async (clave) => {
 
     throw error;
   }
+};
+
+// S3 no renombra: mover un objeto es copiarlo a la clave nueva y borrar la anterior.
+export const copiarArchivo = async (claveOrigen, claveDestino) => {
+  await s3.send(
+    new CopyObjectCommand({
+      Bucket: bucket,
+      CopySource: encodeURI(`${bucket}/${claveOrigen}`),
+      Key: claveDestino
+    })
+  );
+
+  return claveDestino;
 };
 
 export const eliminarArchivo = async (clave) => {

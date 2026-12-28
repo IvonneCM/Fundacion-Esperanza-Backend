@@ -18,6 +18,8 @@ import { validarRol } from '../middlewares/validar-rol.js';
 import { procesarArchivo } from '../middlewares/procesar-archivo.js';
 import tiposDocumentosRouter from './tipos-documentos.js';
 import fichasRouter, { fichasReconstruidasRouter } from './fichas.js';
+import analisisDocumentosRouter from './analisis-documentos.js';
+import sinVincularRouter from './sin-vincular.js';
 import fichasSocialesRouter from './fichas-sociales.js';
 import referenciasSocialesRouter from './referencias-sociales.js';
 import almuerzosRouter from './almuerzos.js';
@@ -30,6 +32,8 @@ router.use(validarJWT);
 router.use('/tipos', tiposDocumentosRouter);
 router.use('/fichas', fichasRouter);
 router.use('/fichas-reconstruidas', fichasReconstruidasRouter);
+router.use('/sin-vincular', sinVincularRouter);
+router.use(analisisDocumentosRouter);
 
 /**
  * @openapi

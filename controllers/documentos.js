@@ -25,6 +25,7 @@ import {
   recalcularDocumento
 } from '../utils/validacion-documentos.js';
 import { MAXIMO_CODIGO, obtenerExtension, sanearCodigo } from '../utils/archivos-documentos.js';
+import { generarCodigoPorMarcaDeTiempo } from '../utils/codigos-documentos.js';
 
 const MODELO_POR_TIPO_TABULAR = {
   ALMUERZOS: AlmuerzoRegistro,
@@ -73,16 +74,6 @@ const responderError = (res, error) => {
     msg: 'Error en el servidor',
     error: process.env.NODE_ENV === 'production' ? undefined : error.message
   });
-};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
-
-const generarCodigo = (codigoTipo) => {
-  const ahora = new Date();
-  const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-  const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-
-  return `${codigoTipo}-${fecha}-${hora}`;
 };
 
 const documentoPublico = (documento) => ({
@@ -351,7 +342,7 @@ export const crearDocumento = async (req, res) => {
       return res.status(404).json({ ok: false, msg: 'Tipo de documento no encontrado' });
     }
 
-    const codigoFinal = codigo ? sanearCodigo(codigo) : generarCodigo(tipo.codigo);
+    const codigoFinal = codigo ? sanearCodigo(codigo) : generarCodigoPorMarcaDeTiempo(tipo.codigo);
 
     if (!codigoFinal) {
       return res.status(400).json({ ok: false, msg: 'El codigo no es valido' });
@@ -363,6 +354,11 @@ export const crearDocumento = async (req, res) => {
 
     const extension = obtenerExtension(req.file);
     const clave = `documentos/${tipo.codigo}/${codigoFinal}.${extension}`;
+
+    // El codigo no es unico en la base (design.md §8.9): sin esta guarda, un codigo repetido pisaria el archivo anterior.
+    if (await existeArchivo(clave)) {
+      return res.status(409).json({ ok: false, msg: 'Ya existe un archivo con ese codigo' });
+    }
 
     await subirArchivo({
       clave,

@@ -140,7 +140,7 @@ router.post(
     .isLength({ max: 300000 })
     .withMessage('El texto del OCR es demasiado largo'),
   body('filas').isArray({ min: 1, max: 200 }).withMessage('filas debe ser un arreglo de 1 a 200 elementos'),
-  // Campos de las filas de TICKETS, el unico tipo con OCR hoy. Un tipo nuevo agrega aqui los suyos.
+  // Campos de las filas de TICKETS. Cada tipo con OCR agrega aqui los suyos.
   body('filas.*.fila_numero')
     .optional({ values: 'null' })
     .isInt({ min: 1 })
@@ -165,6 +165,114 @@ router.post(
     .optional()
     .isIn(['ida', 'vuelta', 'ida_vuelta'])
     .withMessage('El tipo de viaje no es valido'),
+  // Campos de las filas de ALMUERZOS.
+  body('filas.*.fecha_almuerzo')
+    .optional({ values: 'null' })
+    .isISO8601()
+    .withMessage('La fecha del almuerzo no es valida'),
+  body('filas.*.apellido_paciente')
+    .optional({ values: 'null' })
+    .isLength({ max: 100 })
+    .withMessage('El apellido del paciente no puede superar 100 caracteres'),
+  body('filas.*.nombres_paciente')
+    .optional()
+    .isString()
+    .withMessage('Los nombres del paciente deben ser texto')
+    .isLength({ max: 150 })
+    .withMessage('Los nombres del paciente no pueden superar 150 caracteres'),
+  body('filas.*.nombre_cuidador')
+    .optional({ values: 'null' })
+    .isLength({ max: 150 })
+    .withMessage('El nombre del cuidador no puede superar 150 caracteres'),
+  body('filas.*.hospital')
+    .optional({ values: 'null' })
+    .isLength({ max: 100 })
+    .withMessage('El hospital no puede superar 100 caracteres'),
+  body('filas.*.cantidad_almuerzos')
+    .optional()
+    .isInt({ min: 1, max: 50 })
+    .withMessage('La cantidad de almuerzos debe ser un entero entre 1 y 50'),
+  // Campos de las filas de SALIDAS.
+  body('filas.*.nombre_nino')
+    .optional()
+    .isString()
+    .withMessage('El nombre del nino debe ser texto')
+    .isLength({ max: 150 })
+    .withMessage('El nombre del nino no puede superar 150 caracteres'),
+  body('filas.*.nombre_acompanante')
+    .optional({ values: 'null' })
+    .isLength({ max: 150 })
+    .withMessage('El nombre del acompanante no puede superar 150 caracteres'),
+  body('filas.*.ci_acompanante')
+    .optional({ values: 'null' })
+    .isLength({ max: 20 })
+    .withMessage('El CI no puede superar 20 caracteres'),
+  body('filas.*.celular_acompanante')
+    .optional({ values: 'null' })
+    .isLength({ max: 20 })
+    .withMessage('El celular no puede superar 20 caracteres'),
+  body('filas.*.fecha_ingreso')
+    .optional({ values: 'null' })
+    .isISO8601()
+    .withMessage('La fecha de ingreso no es valida'),
+  body('filas.*.fecha_salida')
+    .optional({ values: 'null' })
+    .isISO8601()
+    .withMessage('La fecha de salida no es valida'),
+  // Campos de la fila de REFERENCIA (una sola fila por documento).
+  body('filas.*.cite')
+    .optional({ values: 'null' })
+    .isLength({ max: 50 })
+    .withMessage('El cite no puede superar 50 caracteres'),
+  body('filas.*.fecha')
+    .optional({ values: 'null' })
+    .isISO8601()
+    .withMessage('La fecha no es valida'),
+  body('filas.*.remitente_nombre')
+    .optional({ values: 'null' })
+    .isLength({ max: 150 })
+    .withMessage('El remitente no puede superar 150 caracteres'),
+  body('filas.*.remitente_cargo')
+    .optional({ values: 'null' })
+    .isLength({ max: 150 })
+    .withMessage('El cargo del remitente no puede superar 150 caracteres'),
+  body('filas.*.institucion_remitente')
+    .optional({ values: 'null' })
+    .isLength({ max: 150 })
+    .withMessage('La institucion no puede superar 150 caracteres'),
+  body('filas.*.nombre_paciente')
+    .optional()
+    .isString()
+    .withMessage('El nombre del paciente debe ser texto')
+    .isLength({ max: 150 })
+    .withMessage('El nombre del paciente no puede superar 150 caracteres'),
+  body('filas.*.edad_paciente')
+    .optional({ values: 'null' })
+    .isLength({ max: 20 })
+    .withMessage('La edad no puede superar 20 caracteres'),
+  body('filas.*.expediente_clinico')
+    .optional({ values: 'null' })
+    .isLength({ max: 50 })
+    .withMessage('El expediente clinico no puede superar 50 caracteres'),
+  body('filas.*.diagnostico')
+    .optional({ values: 'null' })
+    .isLength({ max: 200 })
+    .withMessage('El diagnostico no puede superar 200 caracteres'),
+  body('filas.*.procedencia')
+    .optional({ values: 'null' })
+    .isLength({ max: 150 })
+    .withMessage('La procedencia no puede superar 150 caracteres'),
+  body('filas.*.contenido')
+    .optional({ values: 'null' })
+    .isString()
+    .withMessage('El contenido debe ser texto')
+    .isLength({ max: 100000 })
+    .withMessage('El contenido es demasiado largo'),
+  // Vinculos (design.md §14.4): cada tipo usa los que su modo de vinculo permite.
+  body('filas.*.ficha_social_id')
+    .optional({ values: 'null' })
+    .isUUID()
+    .withMessage('La ficha social debe ser un UUID valido'),
   body('filas.*.grupo_familiar_id')
     .optional({ values: 'null' })
     .isUUID()

@@ -12,10 +12,11 @@ import {
   buscarDocumentosConCodigoBase,
   codigoLibreConSufijo,
   codigoPorRango,
-  generarCodigoPorMarcaDeTiempo
+  generarCodigoPorMarcaDeTiempo,
+  siguienteCodigoCorrelativo
 } from '../utils/codigos-documentos.js';
 import { ErrorNegocio } from '../utils/error-negocio.js';
-import { crearBuscadorDePersonas } from '../utils/fichas-similares.js';
+import { buscarFichasSimilares, crearBuscadorDePersonas } from '../utils/fichas-similares.js';
 import { EXTENSIONES_OCR, OCR_POR_TIPO, tipoTieneOcr } from '../utils/ocr-documentos.js';
 import { responderError } from '../utils/responder-error.js';
 import { recalcularDocumento } from '../utils/validacion-documentos.js';
@@ -23,6 +24,8 @@ import { resolverVinculos } from '../utils/vinculos-fichas.js';
 
 // Flujo "leer y luego crear" (design.md §14.7): analizar sube el archivo a una clave temporal y lee
 // con OCR sin escribir en la base; confirmar crea el documento y sus filas con lo que la persona revisó.
+
+const MAXIMO_SUGERENCIAS_FICHA = 3;
 
 const esVerdadero = (valor) => valor === true || valor === 'true';
 
@@ -132,20 +135,60 @@ export const analizarArchivo = async (req, res) => {
       tipoContenido: req.file.mimetype
     });
 
-    const { base, porRango } = proponerCodigoBase(tipo, ocr, lectura.filas);
     const advertencias = [];
+    let base;
+    let coincidencias = [];
 
-    if (!porRango) {
-      advertencias.push('No se pudo leer ninguna fecha: el codigo se armo con la fecha y hora actuales');
+    if (ocr.codigoCorrelativo) {
+      // Referencias: codigo correlativo (design.md §14.8). El numero definitivo se asigna al confirmar.
+      base = await siguienteCodigoCorrelativo(tipo.codigo);
+    } else {
+      const propuesto = proponerCodigoBase(tipo, ocr, lectura.filas);
+
+      base = propuesto.base;
+
+      if (!propuesto.porRango) {
+        advertencias.push('No se pudo leer ninguna fecha: el codigo se armo con la fecha y hora actuales');
+      } else {
+        coincidencias = await buscarDocumentosConCodigoBase(tipo.id, base);
+      }
     }
 
-    const coincidencias = porRango ? await buscarDocumentosConCodigoBase(tipo.id, base) : [];
+    if (ocr.avisarRepetidos) {
+      advertencias.push(...(await ocr.avisarRepetidos(lectura.filas)));
+    }
     const buscarPersonas = await crearBuscadorDePersonas();
 
-    const filas = lectura.filas.map((fila) => ({
-      ...fila,
-      sugerencias: buscarPersonas(fila[ocr.campoPersona])
-    }));
+    // Los pacientes se repiten mucho en una hoja: cada nombre se busca una sola vez.
+    const fichasPorNombre = new Map();
+
+    const sugerirFichas = async (nombre) => {
+      if (!fichasPorNombre.has(nombre)) {
+        const similares = await buscarFichasSimilares(nombre);
+
+        fichasPorNombre.set(nombre, similares.slice(0, MAXIMO_SUGERENCIAS_FICHA));
+      }
+
+      return fichasPorNombre.get(nombre);
+    };
+
+    const filas = [];
+
+    for (const fila of lectura.filas) {
+      const completa = {
+        ...fila,
+        sugerencias: ocr.campoPersona ? buscarPersonas(fila[ocr.campoPersona]) : []
+      };
+
+      // Tipos con paciente en cada fila (almuerzos): ademas de la persona se sugiere la ficha.
+      if (ocr.nombrePaciente) {
+        const nombre = ocr.nombrePaciente(fila);
+
+        completa.sugerencias_ficha = nombre ? await sugerirFichas(nombre) : [];
+      }
+
+      filas.push(completa);
+    }
 
     return res.json({
       ok: true,
@@ -195,16 +238,35 @@ export const confirmarDocumento = async (req, res) => {
     const extension = claveTemporal.split('.').pop();
     const filas = req.body.filas;
 
-    const codigoIndicado = limpiarTexto(req.body.codigo);
-    const base = codigoIndicado
-      ? sanearCodigo(codigoIndicado)
-      : proponerCodigoBase(tipo, ocr, filas).base;
+    if (ocr.tabular === false && filas.length !== 1) {
+      return res.status(400).json({
+        ok: false,
+        msg: `Un documento de tipo ${tipo.codigo} lleva una sola fila de datos`
+      });
+    }
 
-    if (base.length > MAXIMO_CODIGO) {
+    const codigoIndicado = limpiarTexto(req.body.codigo);
+
+    // Con codigo correlativo, el numero se toma dentro de la transaccion (sin repetirse) salvo que la
+    // persona haya escrito un codigo propio, que sigue la regla de los repetidos con sufijo.
+    const patronAutomatico = new RegExp(`^${tipo.codigo}-[0-9]{1,12}$`);
+    const usaCorrelativo = Boolean(
+      ocr.codigoCorrelativo && (!codigoIndicado || patronAutomatico.test(sanearCodigo(codigoIndicado)))
+    );
+
+    let base = null;
+
+    if (!usaCorrelativo) {
+      base = codigoIndicado
+        ? sanearCodigo(codigoIndicado)
+        : proponerCodigoBase(tipo, ocr, filas).base;
+    }
+
+    if (base && base.length > MAXIMO_CODIGO) {
       return res.status(400).json({ ok: false, msg: `El codigo no puede superar ${MAXIMO_CODIGO} caracteres` });
     }
 
-    if (!esVerdadero(req.body.aceptar_duplicado)) {
+    if (base && !esVerdadero(req.body.aceptar_duplicado)) {
       const coincidencias = await buscarDocumentosConCodigoBase(tipo.id, base);
 
       if (coincidencias.length > 0) {
@@ -219,7 +281,9 @@ export const confirmarDocumento = async (req, res) => {
     const textoOcr = limpiarTexto(req.body.texto_ocr);
 
     const documento = await sequelize.transaction(async (transaccion) => {
-      const codigo = await codigoLibreConSufijo(tipo.id, base, transaccion);
+      const codigo = usaCorrelativo
+        ? await siguienteCodigoCorrelativo(tipo.codigo, transaccion)
+        : await codigoLibreConSufijo(tipo.id, base, transaccion);
 
       if (codigo.length > MAXIMO_CODIGO) {
         throw new ErrorNegocio(400, `El codigo con sufijo no puede superar ${MAXIMO_CODIGO} caracteres`);
@@ -273,6 +337,21 @@ export const confirmarDocumento = async (req, res) => {
           transaccion
         });
 
+        if (ocr.tabular === false) {
+          // Documento de una sola fila (referencia): no tiene estado por fila; el documento queda
+          // `pendiente` (valor por defecto) hasta que alguien lo valide.
+          await ocr.modelo.create(
+            {
+              ...datos,
+              ...vinculos,
+              documento_id: creado.id
+            },
+            { transaction: transaccion }
+          );
+
+          continue;
+        }
+
         // Lo que viene del OCR queda pendiente hasta que alguien lo valide (design.md §10.1),
         // aunque la persona haya corregido datos en la vista previa.
         await ocr.modelo.create(
@@ -287,7 +366,9 @@ export const confirmarDocumento = async (req, res) => {
         );
       }
 
-      await recalcularDocumento(creado, ocr.modelo, req.usuario, transaccion);
+      if (ocr.tabular !== false) {
+        await recalcularDocumento(creado, ocr.modelo, req.usuario, transaccion);
+      }
 
       return creado;
     });

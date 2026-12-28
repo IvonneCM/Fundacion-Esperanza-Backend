@@ -1,7 +1,23 @@
 import {
+  AlmuerzoRegistro,
+  Documento,
+  FichaSocialDatos,
   FichaSocialGrupoFamiliar,
+  ReferenciaSocialDatos,
+  SalidaEntradaRegistro,
   TicketTransporteRegistro
 } from '../models/index.js';
+import { interpretarReferencia, pareceReferenciaSocial } from './ocr-referencias.js';
+import {
+  construirFilasSalidas,
+  encontrarTablaSalidas,
+  extraerFilasSalidas
+} from './ocr-salidas.js';
+import {
+  construirFilasAlmuerzos,
+  encontrarTablaAlmuerzos,
+  extraerFilasAlmuerzos
+} from './ocr-almuerzos.js';
 import { analizarDocumento } from '../services/textract.js';
 import { medirTinta, decidirTipoViaje } from './detectar-marcas.js';
 import { ErrorNegocio } from './error-negocio.js';
@@ -17,7 +33,7 @@ import {
 } from './ocr-tickets.js';
 import { MODOS_VINCULO } from './vinculos-fichas.js';
 
-// Lectura con OCR de cada tipo de documento (design.md §8.11 Fase 3 y §14.7). Hoy solo TICKETS;
+// Lectura con OCR de cada tipo de documento (design.md §8.11 Fase 3 y §14.7). Hoy TICKETS y ALMUERZOS;
 // cada tipo nuevo se agrega aqui con su modelo, sus campos y su funcion `leer`.
 export const EXTENSIONES_OCR = ['jpg', 'jpeg', 'png'];
 
@@ -136,7 +152,196 @@ const leerTickets = async (bytes) => {
   return { texto: analisis.texto, filas };
 };
 
+// Lee la hoja de almuerzos. El vocabulario sale de las filas ya validadas, de los nombres de los
+// grupos familiares y de los pacientes de las fichas; el "hospital" se corrige como una ruta.
+const leerAlmuerzos = async (bytes) => {
+  const analisis = await analizarDocumento(bytes);
+
+  const encontrada = encontrarTablaAlmuerzos(analisis.tablas);
+
+  if (!encontrada) {
+    throw new ErrorNegocio(422, 'No se reconocio la tabla de almuerzos en la imagen');
+  }
+
+  const validadas = await AlmuerzoRegistro.findAll({
+    where: { estado_fila_validacion: 'validado' },
+    attributes: ['apellido_paciente', 'nombres_paciente', 'nombre_cuidador', 'hospital'],
+    raw: true
+  });
+
+  const familiares = await FichaSocialGrupoFamiliar.findAll({
+    attributes: ['nombre_apellido'],
+    raw: true
+  });
+
+  const pacientes = await FichaSocialDatos.findAll({
+    attributes: ['nombre_paciente'],
+    raw: true
+  });
+
+  const nombres = [
+    ...familiares.map((integrante) => integrante.nombre_apellido),
+    ...pacientes.map((paciente) => paciente.nombre_paciente)
+  ];
+
+  const filasVocabulario = [];
+
+  for (const fila of validadas) {
+    filasVocabulario.push({ nombre_solicitante: fila.apellido_paciente, ruta: fila.hospital });
+    filasVocabulario.push({ nombre_solicitante: fila.nombres_paciente, ruta: null });
+    filasVocabulario.push({ nombre_solicitante: fila.nombre_cuidador, ruta: null });
+  }
+
+  for (const nombre of nombres) {
+    filasVocabulario.push({ nombre_solicitante: nombre, ruta: null });
+  }
+
+  const vocabulario = construirVocabulario(filasVocabulario);
+  const filas = construirFilasAlmuerzos(extraerFilasAlmuerzos(encontrada), vocabulario);
+
+  return { texto: analisis.texto, filas };
+};
+
+// Lee la hoja de ingresos y salidas. El vocabulario sale de las filas ya validadas, de los grupos
+// familiares y de los pacientes de las fichas.
+const leerSalidas = async (bytes) => {
+  const analisis = await analizarDocumento(bytes);
+
+  const encontrada = encontrarTablaSalidas(analisis.tablas);
+
+  if (!encontrada) {
+    throw new ErrorNegocio(422, 'No se reconocio la tabla de ingresos y salidas en la imagen');
+  }
+
+  const validadas = await SalidaEntradaRegistro.findAll({
+    where: { estado_fila_validacion: 'validado' },
+    attributes: ['nombre_nino', 'nombre_acompanante'],
+    raw: true
+  });
+
+  const familiares = await FichaSocialGrupoFamiliar.findAll({
+    attributes: ['nombre_apellido'],
+    raw: true
+  });
+
+  const pacientes = await FichaSocialDatos.findAll({
+    attributes: ['nombre_paciente'],
+    raw: true
+  });
+
+  const nombres = [
+    ...validadas.map((fila) => fila.nombre_nino),
+    ...validadas.map((fila) => fila.nombre_acompanante),
+    ...familiares.map((integrante) => integrante.nombre_apellido),
+    ...pacientes.map((paciente) => paciente.nombre_paciente)
+  ];
+
+  const vocabulario = construirVocabulario(
+    nombres.map((nombre) => ({ nombre_solicitante: nombre, ruta: null }))
+  );
+
+  const filas = construirFilasSalidas(extraerFilasSalidas(encontrada), vocabulario);
+
+  return { texto: analisis.texto, filas };
+};
+
+// Lee una referencia social: texto libre, una sola "fila" con todos los campos. Sin vocabulario:
+// el texto es impreso. Si Textract no encuentra el encabezado de la carta, 422.
+const leerReferencia = async (bytes) => {
+  const analisis = await analizarDocumento(bytes);
+
+  if (!pareceReferenciaSocial(analisis.texto)) {
+    throw new ErrorNegocio(422, 'No se reconocio una referencia social en la imagen');
+  }
+
+  return {
+    texto: analisis.texto,
+    filas: [interpretarReferencia(analisis.texto)]
+  };
+};
+
+// Avisa si ya hay una referencia con el mismo cite (design.md §14.12). No bloquea nada.
+const avisarReferenciasRepetidas = async (filas) => {
+  const cite = normalizarTexto(filas[0]?.cite);
+
+  if (!cite) {
+    return [];
+  }
+
+  const existentes = await ReferenciaSocialDatos.findAll({
+    attributes: ['cite'],
+    include: [{ model: Documento, as: 'documento', attributes: ['codigo'] }]
+  });
+
+  const repetidas = existentes.filter((referencia) => normalizarTexto(referencia.cite) === cite);
+
+  if (repetidas.length === 0) {
+    return [];
+  }
+
+  const codigos = repetidas.map((referencia) => referencia.documento?.codigo).filter(Boolean);
+
+  return [`Ya existe una referencia con el mismo cite (${filas[0].cite}): ${codigos.join(', ')}`];
+};
+
 export const OCR_POR_TIPO = {
+  REFERENCIA: {
+    modelo: ReferenciaSocialDatos,
+    modoVinculo: MODOS_VINCULO.FICHA,
+    tabular: false,
+    codigoCorrelativo: true,
+    campoFecha: 'fecha',
+    nombrePaciente: (fila) => fila.nombre_paciente,
+    avisarRepetidos: avisarReferenciasRepetidas,
+    camposFila: [
+      'cite',
+      'fecha',
+      'remitente_nombre',
+      'remitente_cargo',
+      'institucion_remitente',
+      'nombre_paciente',
+      'edad_paciente',
+      'expediente_clinico',
+      'diagnostico',
+      'procedencia',
+      'contenido'
+    ],
+    leer: leerReferencia
+  },
+  SALIDAS: {
+    modelo: SalidaEntradaRegistro,
+    modoVinculo: MODOS_VINCULO.FICHA_Y_PERSONA,
+    campoFecha: 'fecha_ingreso',
+    campoPersona: 'nombre_acompanante',
+    nombrePaciente: (fila) => fila.nombre_nino,
+    camposFila: [
+      'fila_numero',
+      'nombre_nino',
+      'nombre_acompanante',
+      'ci_acompanante',
+      'celular_acompanante',
+      'fecha_ingreso',
+      'fecha_salida'
+    ],
+    leer: leerSalidas
+  },
+  ALMUERZOS: {
+    modelo: AlmuerzoRegistro,
+    modoVinculo: MODOS_VINCULO.FICHA_Y_PERSONA,
+    campoFecha: 'fecha_almuerzo',
+    campoPersona: 'nombre_cuidador',
+    nombrePaciente: (fila) => [fila.apellido_paciente, fila.nombres_paciente].filter(Boolean).join(' '),
+    camposFila: [
+      'fila_numero',
+      'fecha_almuerzo',
+      'apellido_paciente',
+      'nombres_paciente',
+      'nombre_cuidador',
+      'hospital',
+      'cantidad_almuerzos'
+    ],
+    leer: leerAlmuerzos
+  },
   TICKETS: {
     modelo: TicketTransporteRegistro,
     modoVinculo: MODOS_VINCULO.PERSONA,

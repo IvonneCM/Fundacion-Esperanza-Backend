@@ -14,6 +14,10 @@ const ReferenciaSocialDatos = sequelize.define(
       allowNull: false,
       unique: true
     },
+    ficha_social_id: {
+      type: DataTypes.UUID,
+      allowNull: true
+    },
     cite: {
       type: DataTypes.STRING(50),
       allowNull: true

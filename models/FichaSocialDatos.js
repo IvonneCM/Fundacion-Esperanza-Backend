@@ -73,6 +73,11 @@ const FichaSocialDatos = sequelize.define(
     observaciones: {
       type: DataTypes.TEXT,
       allowNull: true
+    },
+    ficha_reconstruida: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false
     }
   },
   {

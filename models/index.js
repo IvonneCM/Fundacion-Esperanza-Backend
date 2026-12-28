@@ -114,6 +114,72 @@ TicketTransporteRegistro.belongsTo(Documento, {
   as: 'documento'
 });
 
+FichaSocialDatos.hasMany(AlmuerzoRegistro, {
+  foreignKey: 'ficha_social_id',
+  as: 'almuerzos',
+  onDelete: 'SET NULL'
+});
+
+AlmuerzoRegistro.belongsTo(FichaSocialDatos, {
+  foreignKey: 'ficha_social_id',
+  as: 'fichaSocial'
+});
+
+FichaSocialGrupoFamiliar.hasMany(AlmuerzoRegistro, {
+  foreignKey: 'grupo_familiar_id',
+  as: 'almuerzos',
+  onDelete: 'SET NULL'
+});
+
+AlmuerzoRegistro.belongsTo(FichaSocialGrupoFamiliar, {
+  foreignKey: 'grupo_familiar_id',
+  as: 'grupoFamiliar'
+});
+
+FichaSocialDatos.hasMany(SalidaEntradaRegistro, {
+  foreignKey: 'ficha_social_id',
+  as: 'salidasEntradas',
+  onDelete: 'SET NULL'
+});
+
+SalidaEntradaRegistro.belongsTo(FichaSocialDatos, {
+  foreignKey: 'ficha_social_id',
+  as: 'fichaSocial'
+});
+
+FichaSocialGrupoFamiliar.hasMany(SalidaEntradaRegistro, {
+  foreignKey: 'grupo_familiar_id',
+  as: 'salidasEntradas',
+  onDelete: 'SET NULL'
+});
+
+SalidaEntradaRegistro.belongsTo(FichaSocialGrupoFamiliar, {
+  foreignKey: 'grupo_familiar_id',
+  as: 'grupoFamiliar'
+});
+
+FichaSocialGrupoFamiliar.hasMany(TicketTransporteRegistro, {
+  foreignKey: 'grupo_familiar_id',
+  as: 'tickets',
+  onDelete: 'SET NULL'
+});
+
+TicketTransporteRegistro.belongsTo(FichaSocialGrupoFamiliar, {
+  foreignKey: 'grupo_familiar_id',
+  as: 'grupoFamiliar'
+});
+
+FichaSocialDatos.hasMany(ReferenciaSocialDatos, {
+  foreignKey: 'ficha_social_id',
+  as: 'referenciasSociales',
+  onDelete: 'SET NULL'
+});
+
+ReferenciaSocialDatos.belongsTo(FichaSocialDatos, {
+  foreignKey: 'ficha_social_id',
+  as: 'fichaSocial'
+});
+
 InventarioAlmacenProducto.hasMany(InventarioAlmacenLote, {
   foreignKey: 'producto_id',
   as: 'lotes'

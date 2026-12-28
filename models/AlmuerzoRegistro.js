@@ -15,6 +15,14 @@ const AlmuerzoRegistro = sequelize.define(
       type: DataTypes.UUID,
       allowNull: false
     },
+    ficha_social_id: {
+      type: DataTypes.UUID,
+      allowNull: true
+    },
+    grupo_familiar_id: {
+      type: DataTypes.UUID,
+      allowNull: true
+    },
     fila_numero: {
       type: DataTypes.SMALLINT,
       allowNull: true

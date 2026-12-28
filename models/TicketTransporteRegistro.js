@@ -16,6 +16,10 @@ const TicketTransporteRegistro = sequelize.define(
       type: DataTypes.UUID,
       allowNull: false
     },
+    grupo_familiar_id: {
+      type: DataTypes.UUID,
+      allowNull: true
+    },
     fila_numero: {
       type: DataTypes.SMALLINT,
       allowNull: true

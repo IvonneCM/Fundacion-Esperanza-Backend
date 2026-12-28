@@ -2,13 +2,31 @@ import { sequelize } from '../config/database.js';
 import { obtenerDocumentoDeTipo } from './documento-tipo.js';
 import { responderError } from './responder-error.js';
 import { documentoConEstado, recalcularDocumento } from './validacion-documentos.js';
+import { filaConVinculos, incluirVinculos, resolverVinculos } from './vinculos-fichas.js';
 
+// `vinculos` es el modo de utils/vinculos-fichas.js (MODOS_VINCULO) o null si la tabla no se vincula.
 export const crearControladorFilas = ({
   modelo,
   codigoTipo,
   camposPermitidos,
-  nombreRecurso
+  nombreRecurso,
+  vinculos = null
 }) => {
+  const presentarFila = (fila) => {
+    return vinculos ? filaConVinculos(fila, vinculos) : fila;
+  };
+
+  // Vuelve a leer la fila con su ficha y su persona para responder con los objetos completos.
+  const cargarFila = async (id) => {
+    if (!vinculos) {
+      return modelo.findByPk(id);
+    }
+
+    const fila = await modelo.findByPk(id, { include: incluirVinculos(vinculos) });
+
+    return presentarFila(fila);
+  };
+
   const filtrarDatos = (body) => {
     const datos = {};
 
@@ -59,6 +77,7 @@ export const crearControladorFilas = ({
       const limite = Number(req.query.limite) || 20;
       const { count, rows } = await modelo.findAndCountAll({
         where: { documento_id: documento.id },
+        include: incluirVinculos(vinculos),
         order: [['fila_numero', 'ASC']],
         limit: limite,
         offset: (pagina - 1) * limite
@@ -70,7 +89,7 @@ export const crearControladorFilas = ({
         total: count,
         pagina,
         limite,
-        filas: rows
+        filas: rows.map(presentarFila)
       });
     } catch (error) {
       responderError(res, error);
@@ -100,9 +119,16 @@ export const crearControladorFilas = ({
           fila_numero = Number.isInteger(maximo) ? maximo + 1 : 1;
         }
 
+        const datosVinculos = await resolverVinculos({
+          body: req.body,
+          modo: vinculos,
+          transaccion
+        });
+
         const nueva = await modelo.create(
           {
             ...datos,
+            ...datosVinculos,
             fila_numero,
             documento_id: documento.id,
             estado_fila_validacion: 'validado'
@@ -118,7 +144,7 @@ export const crearControladorFilas = ({
       return res.status(201).json({
         ok: true,
         msg: `${nombreRecurso} creado`,
-        fila,
+        fila: await cargarFila(fila.id),
         documento: documentoConEstado(documento)
       });
     } catch (error) {
@@ -141,9 +167,17 @@ export const crearControladorFilas = ({
           return null;
         }
 
+        const datosVinculos = await resolverVinculos({
+          body: req.body,
+          modo: vinculos,
+          existente,
+          transaccion
+        });
+
         await existente.update(
           {
             ...filtrarDatos(req.body),
+            ...datosVinculos,
             estado_fila_validacion: 'validado'
           },
           { transaction: transaccion }
@@ -161,7 +195,7 @@ export const crearControladorFilas = ({
       return res.json({
         ok: true,
         msg: `${nombreRecurso} actualizado`,
-        fila,
+        fila: await cargarFila(fila.id),
         documento: documentoConEstado(documento)
       });
     } catch (error) {
@@ -237,7 +271,7 @@ export const crearControladorFilas = ({
       return res.json({
         ok: true,
         msg: `Estado de validacion de ${nombreRecurso.toLowerCase()} actualizado`,
-        fila,
+        fila: await cargarFila(fila.id),
         documento: documentoConEstado(documento)
       });
     } catch (error) {

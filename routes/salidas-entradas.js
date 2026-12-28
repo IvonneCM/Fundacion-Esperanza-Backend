@@ -108,6 +108,8 @@ router.post(
   body('fecha_ingreso').optional().isISO8601().withMessage('La fecha de ingreso no es valida'),
   body('fecha_salida').optional().isISO8601().withMessage('La fecha de salida no es valida'),
   body('fila_numero').optional().isInt({ min: 1 }).withMessage('El numero de fila debe ser un entero positivo'),
+  body('ficha_social_id').optional({ values: 'null' }).isUUID().withMessage('La ficha social debe ser un UUID valido'),
+  body('grupo_familiar_id').optional({ values: 'null' }).isUUID().withMessage('La persona del grupo familiar debe ser un UUID valido'),
   validarCampos,
   crearFila
 );
@@ -177,6 +179,8 @@ router.patch(
   validarDocumento,
   validarFila,
   body('nombre_nino').optional().notEmpty().withMessage('El nombre del nino no puede quedar vacio'),
+  body('ficha_social_id').optional({ values: 'null' }).isUUID().withMessage('La ficha social debe ser un UUID valido'),
+  body('grupo_familiar_id').optional({ values: 'null' }).isUUID().withMessage('La persona del grupo familiar debe ser un UUID valido'),
   body('fecha_ingreso').optional().isISO8601().withMessage('La fecha de ingreso no es valida'),
   body('fecha_salida').optional().isISO8601().withMessage('La fecha de salida no es valida'),
   validarCampos,

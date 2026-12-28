@@ -17,6 +17,7 @@ import { validarPaginacion } from '../middlewares/validar-paginacion.js';
 import { validarRol } from '../middlewares/validar-rol.js';
 import { procesarArchivo } from '../middlewares/procesar-archivo.js';
 import tiposDocumentosRouter from './tipos-documentos.js';
+import fichasRouter, { fichasReconstruidasRouter } from './fichas.js';
 import fichasSocialesRouter from './fichas-sociales.js';
 import referenciasSocialesRouter from './referencias-sociales.js';
 import almuerzosRouter from './almuerzos.js';
@@ -27,6 +28,8 @@ const router = Router();
 
 router.use(validarJWT);
 router.use('/tipos', tiposDocumentosRouter);
+router.use('/fichas', fichasRouter);
+router.use('/fichas-reconstruidas', fichasReconstruidasRouter);
 
 /**
  * @openapi

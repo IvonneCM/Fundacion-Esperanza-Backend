@@ -108,6 +108,8 @@ router.post(
   body('fecha_almuerzo').optional().isISO8601().withMessage('La fecha del almuerzo no es valida'),
   body('cantidad_almuerzos').optional().isInt({ min: 1 }).withMessage('La cantidad debe ser un entero mayor o igual a 1'),
   body('fila_numero').optional().isInt({ min: 1 }).withMessage('El numero de fila debe ser un entero positivo'),
+  body('ficha_social_id').optional({ values: 'null' }).isUUID().withMessage('La ficha social debe ser un UUID valido'),
+  body('grupo_familiar_id').optional({ values: 'null' }).isUUID().withMessage('La persona del grupo familiar debe ser un UUID valido'),
   validarCampos,
   crearFila
 );
@@ -177,6 +179,8 @@ router.patch(
   validarDocumento,
   validarFila,
   body('nombres_paciente').optional().notEmpty().withMessage('El nombre del paciente no puede quedar vacio'),
+  body('ficha_social_id').optional({ values: 'null' }).isUUID().withMessage('La ficha social debe ser un UUID valido'),
+  body('grupo_familiar_id').optional({ values: 'null' }).isUUID().withMessage('La persona del grupo familiar debe ser un UUID valido'),
   body('fecha_almuerzo').optional().isISO8601().withMessage('La fecha del almuerzo no es valida'),
   body('cantidad_almuerzos').optional().isInt({ min: 1 }).withMessage('La cantidad debe ser un entero mayor o igual a 1'),
   validarCampos,

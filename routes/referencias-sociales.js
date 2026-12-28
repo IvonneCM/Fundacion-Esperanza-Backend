@@ -80,6 +80,7 @@ router.put(
   '/',
   validarDocumento,
   body('fecha').optional().isISO8601().withMessage('La fecha no es valida'),
+  body('ficha_social_id').optional({ values: 'null' }).isUUID().withMessage('La ficha social debe ser un UUID valido'),
   validarCampos,
   putReferenciaSocial
 );

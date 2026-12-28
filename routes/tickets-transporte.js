@@ -108,6 +108,7 @@ router.post(
   body('fecha_ticket').optional().isISO8601().withMessage('La fecha del ticket no es valida'),
   body('tipo_viaje').optional().isIn(['ida', 'vuelta', 'ida_vuelta']).withMessage('El tipo de viaje no es valido'),
   body('fila_numero').optional().isInt({ min: 1 }).withMessage('El numero de fila debe ser un entero positivo'),
+  body('grupo_familiar_id').optional({ values: 'null' }).isUUID().withMessage('La persona del grupo familiar debe ser un UUID valido'),
   validarCampos,
   crearFila
 );
@@ -177,6 +178,7 @@ router.patch(
   validarDocumento,
   validarFila,
   body('nombre_solicitante').optional().notEmpty().withMessage('El nombre del solicitante no puede quedar vacio'),
+  body('grupo_familiar_id').optional({ values: 'null' }).isUUID().withMessage('La persona del grupo familiar debe ser un UUID valido'),
   body('fecha_ticket').optional().isISO8601().withMessage('La fecha del ticket no es valida'),
   body('tipo_viaje').optional().isIn(['ida', 'vuelta', 'ida_vuelta']).withMessage('El tipo de viaje no es valido'),
   validarCampos,

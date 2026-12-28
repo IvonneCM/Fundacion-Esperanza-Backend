@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { Op, Sequelize } from 'sequelize';
 import {
   sequelize,
@@ -25,14 +24,7 @@ import {
   contarFilasPorEstado,
   recalcularDocumento
 } from '../utils/validacion-documentos.js';
-
-const EXTENSIONES_PERMITIDAS = ['jpg', 'jpeg', 'png', 'pdf'];
-const EXTENSION_POR_MIME = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'application/pdf': 'pdf'
-};
-const MAXIMO_CODIGO = 30;
+import { MAXIMO_CODIGO, obtenerExtension, sanearCodigo } from '../utils/archivos-documentos.js';
 
 const MODELO_POR_TIPO_TABULAR = {
   ALMUERZOS: AlmuerzoRegistro,
@@ -83,12 +75,6 @@ const responderError = (res, error) => {
   });
 };
 
-const sanearCodigo = (codigo) => {
-  return String(codigo)
-    .trim()
-    .replace(/[^A-Za-z0-9._-]/g, '-');
-};
-
 const dosDigitos = (numero) => String(numero).padStart(2, '0');
 
 const generarCodigo = (codigoTipo) => {
@@ -97,16 +83,6 @@ const generarCodigo = (codigoTipo) => {
   const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
 
   return `${codigoTipo}-${fecha}-${hora}`;
-};
-
-const obtenerExtension = (archivo) => {
-  const extension = path.extname(archivo.originalname).replace('.', '').toLowerCase();
-
-  if (EXTENSIONES_PERMITIDAS.includes(extension)) {
-    return extension;
-  }
-
-  return EXTENSION_POR_MIME[archivo.mimetype];
 };
 
 const documentoPublico = (documento) => ({

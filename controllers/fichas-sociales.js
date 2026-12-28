@@ -5,7 +5,7 @@ import { obtenerDocumentoDeTipo } from '../utils/documento-tipo.js';
 import { responderError } from '../utils/responder-error.js';
 import { aplicarEstadoDocumento, documentoConEstado } from '../utils/validacion-documentos.js';
 
-const CAMPOS_FICHA = [
+export const CAMPOS_FICHA = [
   'nombre_paciente',
   'fecha_nacimiento',
   'edad_entrada',
@@ -23,7 +23,7 @@ const CAMPOS_FICHA = [
   'observaciones'
 ];
 
-const CAMPOS_GRUPO = [
+export const CAMPOS_GRUPO = [
   'nombre_apellido',
   'parentesco',
   'edad',

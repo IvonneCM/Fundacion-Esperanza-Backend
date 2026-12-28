@@ -1840,6 +1840,10 @@ const definicion = {
         type: 'object',
         description: 'Metadatos de ficha social (1:1 con el documento).',
         properties: {
+          ficha_reconstruida: {
+            type: 'boolean',
+            description: 'true si la ficha se armo a partir de un respaldo y no es la ficha oficial.'
+          },
           id: {
             type: 'string',
             format: 'uuid'
@@ -2010,6 +2014,14 @@ const definicion = {
         type: 'object',
         description: 'Metadatos de referencia social (1:1 con el documento).',
         properties: {
+          ficha_social_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true
+          },
+          ficha: {
+            $ref: '#/components/schemas/FichaVinculada'
+          },
           id: {
             type: 'string',
             format: 'uuid'
@@ -2058,6 +2070,12 @@ const definicion = {
         type: 'object',
         required: ['nombre_paciente'],
         properties: {
+          ficha_social_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true,
+            description: 'Ficha del paciente. null desvincula.'
+          },
           cite: {
             type: 'string'
           },
@@ -2094,10 +2112,101 @@ const definicion = {
           }
         }
       },
+      FichaResumen: {
+        type: 'object',
+        description: 'Ficha social para elegirla o vincularla: su codigo, paciente y grupo familiar resumido.',
+        properties: {
+          id: {
+            type: 'string',
+            format: 'uuid'
+          },
+          documento_id: {
+            type: 'string',
+            format: 'uuid'
+          },
+          codigo: {
+            type: 'string'
+          },
+          nombre_paciente: {
+            type: 'string'
+          },
+          ficha_reconstruida: {
+            type: 'boolean'
+          },
+          estado_validacion: {
+            type: 'string',
+            enum: ['pendiente', 'validado', 'rechazado']
+          },
+          grupo_familiar: {
+            type: 'array',
+            items: {
+              $ref: '#/components/schemas/PersonaVinculada'
+            }
+          }
+        }
+      },
+      FichaVinculada: {
+        type: 'object',
+        nullable: true,
+        description: 'Ficha social a la que esta vinculada una fila (null si no hay vinculo). El texto original de la fila no cambia.',
+        properties: {
+          id: {
+            type: 'string',
+            format: 'uuid'
+          },
+          documento_id: {
+            type: 'string',
+            format: 'uuid'
+          },
+          codigo: {
+            type: 'string',
+            description: 'Codigo del documento de la ficha.'
+          },
+          nombre_paciente: {
+            type: 'string'
+          },
+          ficha_reconstruida: {
+            type: 'boolean'
+          }
+        }
+      },
+      PersonaVinculada: {
+        type: 'object',
+        nullable: true,
+        description: 'Persona del grupo familiar a la que esta vinculada una fila (null si no hay vinculo).',
+        properties: {
+          id: {
+            type: 'string',
+            format: 'uuid'
+          },
+          nombre_apellido: {
+            type: 'string'
+          },
+          parentesco: {
+            type: 'string'
+          }
+        }
+      },
       AlmuerzoRegistro: {
         type: 'object',
         description: 'Fila de registro de almuerzo (1:N con el documento).',
         properties: {
+          ficha_social_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true
+          },
+          grupo_familiar_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true
+          },
+          ficha: {
+            $ref: '#/components/schemas/FichaVinculada'
+          },
+          persona: {
+            $ref: '#/components/schemas/PersonaVinculada'
+          },
           id: {
             type: 'string',
             format: 'uuid'
@@ -2138,6 +2247,18 @@ const definicion = {
         type: 'object',
         required: ['nombres_paciente'],
         properties: {
+          ficha_social_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true,
+            description: 'Ficha del paciente. null desvincula. Si solo se envia la persona, se completa con la ficha de esa persona.'
+          },
+          grupo_familiar_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true,
+            description: 'Cuidador, del grupo familiar de la ficha. null desvincula. 400 si no pertenece a la ficha indicada.'
+          },
           fila_numero: {
             type: 'integer'
           },
@@ -2166,6 +2287,22 @@ const definicion = {
         type: 'object',
         description: 'Fila de registro de salida/entrada (1:N con el documento).',
         properties: {
+          ficha_social_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true
+          },
+          grupo_familiar_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true
+          },
+          ficha: {
+            $ref: '#/components/schemas/FichaVinculada'
+          },
+          persona: {
+            $ref: '#/components/schemas/PersonaVinculada'
+          },
           id: {
             type: 'string',
             format: 'uuid'
@@ -2207,6 +2344,18 @@ const definicion = {
         type: 'object',
         required: ['nombre_nino'],
         properties: {
+          ficha_social_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true,
+            description: 'Ficha del nino. null desvincula. Si solo se envia la persona, se completa con la ficha de esa persona.'
+          },
+          grupo_familiar_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true,
+            description: 'Acompanante, del grupo familiar de la ficha. null desvincula. 400 si no pertenece a la ficha indicada.'
+          },
           fila_numero: {
             type: 'integer'
           },
@@ -2236,6 +2385,17 @@ const definicion = {
         type: 'object',
         description: 'Fila de ticket de transporte (1:N con el documento).',
         properties: {
+          grupo_familiar_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true
+          },
+          ficha: {
+            $ref: '#/components/schemas/FichaVinculada'
+          },
+          persona: {
+            $ref: '#/components/schemas/PersonaVinculada'
+          },
           id: {
             type: 'string',
             format: 'uuid'
@@ -2274,6 +2434,12 @@ const definicion = {
         type: 'object',
         required: ['nombre_solicitante'],
         properties: {
+          grupo_familiar_id: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true,
+            description: 'Solicitante, del grupo familiar de una ficha. null desvincula. La ficha se deduce de la persona.'
+          },
           fila_numero: {
             type: 'integer'
           },

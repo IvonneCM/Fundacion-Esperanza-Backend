@@ -3,6 +3,7 @@ import ReferenciaSocialDatos from '../models/ReferenciaSocialDatos.js';
 import { obtenerDocumentoDeTipo } from '../utils/documento-tipo.js';
 import { responderError } from '../utils/responder-error.js';
 import { aplicarEstadoDocumento, documentoConEstado } from '../utils/validacion-documentos.js';
+import { filaConVinculos, incluirVinculos, MODOS_VINCULO, resolverVinculos } from '../utils/vinculos-fichas.js';
 
 const CAMPOS_REFERENCIA = [
   'cite',
@@ -55,7 +56,8 @@ export const getReferenciaSocial = async (req, res) => {
     }
 
     const referencia = await ReferenciaSocialDatos.findOne({
-      where: { documento_id: documento.id }
+      where: { documento_id: documento.id },
+      include: incluirVinculos(MODOS_VINCULO.FICHA)
     });
 
     if (!referencia) {
@@ -65,7 +67,7 @@ export const getReferenciaSocial = async (req, res) => {
     return res.json({
       ok: true,
       msg: 'Referencia social obtenida',
-      referencia
+      referencia: filaConVinculos(referencia, MODOS_VINCULO.FICHA)
     });
   } catch (error) {
     responderError(res, error);
@@ -89,14 +91,28 @@ export const putReferenciaSocial = async (req, res) => {
         transaction: transaccion
       });
 
+      const datosVinculos = await resolverVinculos({
+        body: req.body,
+        modo: MODOS_VINCULO.FICHA,
+        existente,
+        transaccion
+      });
+
       let guardada;
 
       if (existente) {
-        guardada = await existente.update(datos, { transaction: transaccion });
+        guardada = await existente.update(
+          {
+            ...datos,
+            ...datosVinculos
+          },
+          { transaction: transaccion }
+        );
       } else {
         guardada = await ReferenciaSocialDatos.create(
           {
             ...datos,
+            ...datosVinculos,
             documento_id: documento.id
           },
           { transaction: transaccion }
@@ -108,10 +124,14 @@ export const putReferenciaSocial = async (req, res) => {
       return { referencia: guardada, creada: !existente };
     });
 
+    const referenciaCompleta = await ReferenciaSocialDatos.findByPk(referencia.id, {
+      include: incluirVinculos(MODOS_VINCULO.FICHA)
+    });
+
     return res.status(creada ? 201 : 200).json({
       ok: true,
       msg: creada ? 'Referencia social creada' : 'Referencia social actualizada',
-      referencia,
+      referencia: filaConVinculos(referenciaCompleta, MODOS_VINCULO.FICHA),
       documento: documentoConEstado(documento)
     });
   } catch (error) {
